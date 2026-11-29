@@ -45,6 +45,32 @@ What Signal Scout can become with software updates alone, and what would need ne
 | | LoRaWAN mode | Telemetry through public gateways (The Things Network). |
 | | More AOD faces, complications, profiles | e.g. an "Event" profile for AV crews. |
 
+### Agent mode: an everyday helper, not a gadget
+Turns Signal Scout into a hardware tool that AI agents (Claude Code, Claude, a phone chat) can use, and a desk companion that tells you what they are doing. Built on Espressif's [ESP-Claw](https://github.com/espressif/esp-claw/), which runs on the ESP32-S3 and needs 8 MB flash and 8 MB PSRAM; the N16R8 module has 16 MB and 8 MB. ESP-Claw is an MCP server (it exposes the device's hardware to agents) and an MCP client, with Lua rules that keep running on the device offline.
+
+**MCP tools the device exposes**
+
+| Tool | What an agent can do with it |
+|---|---|
+| `i2c_scan`, `i2c_read`, `i2c_write` | Probe a sensor on the Qwiic port while it writes the driver |
+| `uart_monitor`, `uart_send` | Watch another board's serial log over the Qwiic/spare UART and react to crashes |
+| `wifi_scan`, `ble_scan`, `net_check` | Check the network a device under test is on: RSSI, channel, DHCP/DNS timing |
+| `rf_level` (sled) | Confirm a radio under test is actually transmitting |
+| `gnss_fix`, `time` | Real position and GPS-accurate time for logs and tests |
+| `lora_send`, `lora_listen` | Test or relay on the mesh |
+| `notify`, `ask` | Show a message with haptics; ask a yes/no question answered with A or B |
+
+**Uses**
+- **Agent companion on the desk.** Long builds, test runs and agent tasks report progress to the always-on display; done or failed buzzes the device. "Needs your input" shows the question, and A/B answers simple yes/no prompts from your own agent session.
+- **Hardware in the loop for agentic development.** A coding agent writing firmware for another board can scan its I2C bus, read its UART and check its radio through Signal Scout, so it tests against real hardware instead of guessing.
+- **Standing rules in plain language.** "Buzz me if the lab Wi-Fi drops", "log RF here overnight and summarise in the morning", "tell me when the build server goes quiet". The agent writes them as Lua rules; they run on the device without a connection.
+- **Daily helper.** Calendar glance, timers, weather, reminders and mesh messages, from the same chat.
+
+**How**
+- Transport: USB-C (MCP over serial, no network needed) or Wi-Fi; pairing code shown on the screen.
+- Build: ESP-Claw is ESP-IDF. Either move SignalOS to ESP-IDF with Arduino as a component, or ship Agent mode as a second firmware image selected over OTA. PSRAM budget to measure: display buffers plus LVGL plus ESP-Claw within 8 MB.
+- Safety: tools that write (I2C write, UART send, LoRa send) need confirmation on the device by default; SOS and the safety features never depend on the agent.
+
 ## Needs hardware (sleds or a board revision)
 
 The sled connector is the expansion path; the sled ID EEPROM is already wired so the base can tell which sled is attached.
@@ -67,5 +93,6 @@ No deauthentication, jamming or spoofing. Receive-only analysis plus the unit's 
 1. Meshtastic compatibility: one device joins an existing network.
 2. Fall detection with auto-SOS: safety with no subscription.
 3. Wi-Fi site-survey heat map: a pro diagnostic.
+4. Agent mode: Claude Code scans a sensor's I2C bus through Signal Scout and buzzes you when the build is done.
 
 None of them needs new hardware.
