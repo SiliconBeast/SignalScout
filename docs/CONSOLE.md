@@ -1,8 +1,9 @@
-# Console
+# Share
 
-Console starts a Wi-Fi hotspot with a join QR code. From any browser you can:
+Share starts a Wi-Fi hotspot with a join code. From a phone's browser you can:
 
-- download logs and waypoints
+- set your name, friends' names and place names
 - add Wi-Fi networks
-- edit settings
+- download the logs from the card
+- edit all settings
 - upload firmware

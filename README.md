@@ -5,15 +5,15 @@
 
 A pocket RF field instrument: Wi-Fi/Bluetooth diagnostics, broadband RF presence sensing and a GPS + LoRa mesh safety beacon in one handheld. Hardware, enclosure and firmware live in this repository.
 
-It runs **SignalOS**: a lock screen and always-on display, a pull-down shade, notifications, gestures with button equivalents, and two profiles (Hackerspace and Adventure). It joins Wi-Fi for time, weather and over-the-air updates. Design notes: [docs/SIGNALOS.md](docs/SIGNALOS.md).
+It runs **SignalOS 2**, an interface made for this device: what matters hangs as flags on a rope, every action works with buttons and with touch, and SOS works from anywhere. It joins Wi-Fi for time, weather and updates. More: [docs/SIGNALOS.md](docs/SIGNALOS.md).
 
-| Hackerspace | Today | Shade | Always-on | Adventure | Weather |
+| Home | Message | On the way | Bluetooth | Sweep | SOS |
 |---|---|---|---|---|---|
-| ![Home](docs/screenshots/03_home_hackerspace.png) | ![Today](docs/screenshots/10_today_hackerspace.png) | ![Shade](docs/screenshots/07_shade_hackerspace.png) | ![AOD](docs/screenshots/29_aod_adventure.png) | ![Adventure](docs/screenshots/20_home_adventure.png) | ![Weather](docs/screenshots/22_weather.png) |
+| ![Home](docs/screenshots/010_home_everyday.png) | ![Message](docs/screenshots/023_alert.png) | ![On the way](docs/screenshots/081_go.png) | ![Bluetooth](docs/screenshots/046_bluetooth.png) | ![Sweep](docs/screenshots/064_sweep_unexplained.png) | ![SOS](docs/screenshots/164_sos_reached.png) |
 
-**Try it in a browser:** `web/` is the real SignalOS UI compiled to WebAssembly inside a clickable device frame, with touch and gestures. Run `python3 -m http.server -d web 8000` and open http://localhost:8000. Rebuild it with `tools/build_web.sh` (needs `pip install ziglang`).
+**Try it in a browser:** `web/` is the real interface compiled to WebAssembly, inside a clickable device. Run `python3 -m http.server -d web 8000` and open http://localhost:8000. Rebuild it with `tools/build_web.sh` (needs `pip install ziglang`).
 
-All 30 screens are in [docs/screenshots](docs/screenshots). The simulator renders them from the same UI code that runs on the device, driving it with scripted button presses and touch gestures.
+Every state of the device is in [docs/screenshots](docs/screenshots), rendered from the code that runs on it.
 
 ## Hardware
 
@@ -22,7 +22,7 @@ All 30 screens are in [docs/screenshots](docs/screenshots). The simulator render
 | Function | Part |
 |---|---|
 | MCU | ESP32-S3-WROOM-1-N16R8 |
-| Display | TOQ206XVT-01 2.06" AMOLED, QSPI |
+| Display | TOH204XVT-01CG AMOLED, 368 x 448, QSPI |
 | LoRa | Ebyte E22-900M22S (SX1262), 915 MHz |
 | GNSS | u-blox MAX-M10S |
 | Inputs | D-pad, A, B, side, SOS, lock slide switch (AW9523B expander) |
@@ -111,39 +111,25 @@ Generated from the KiCad boards by `tools/gen_pins.py`, which also writes `firmw
 
 ## What it does
 
-**Wi-Fi, Channels and Bluetooth** scan Wi-Fi and Bluetooth LE passively. Networks are listed by signal strength with channel, band and security. The Channels tab shows 2.4 GHz channel load and the least congested of channels 1/6/11. Press A on a network for its details and a signal-over-time graph.
+**Air and Bluetooth** scan passively: networks by strength, the best of channels 1, 6 and 11, devices that are new here, and Find, which follows one of them by strength.
 
-**Sweep** shows the broadband RF level from the sled's detector as a number, a meter and a 30-second history. The level is compared with the Wi-Fi/BLE emitters the unit can see:
+**Sweep** shows the broadband RF level from the sled's detector and compares it with the Wi-Fi and Bluetooth the unit can see: *Quiet*, *Explained* or *Not Wi-Fi*. It reports how much energy is present, not what the source is. The detector is broadband, so it cannot tell the frequency or identify a transmitter.
 
-- *Quiet*: at the noise floor.
-- *Explained*: consistent with the visible Wi-Fi/BLE activity.
-- *Unexplained*: clearly more energy than the visible emitters account for.
+**Go** shows where you are, saves up to 16 places and points the way back while you walk.
 
-It reports how much energy is present, not what the source is. The detector is broadband, so it cannot tell frequency or identify a transmitter.
+**Mesh** sends short messages, positions and SOS over LoRa without a subscription, and says whether they arrived. Holding the SOS button for 2 seconds sends your position every 20 seconds and sounds the siren; without GPS it sends the last known place and how old it is.
 
-**Position, Navigate and Mesh** show the GNSS fix, save waypoints, and point back to a saved waypoint with distance and bearing. It sends short text messages over a LoRa mesh (no subscription, peer to peer). Holding the SOS button for 2 seconds broadcasts the position to the mesh every 20 seconds and sounds the siren; hold again to cancel. SOS works from any screen and with the lock switch on.
+**Sky** shows the online forecast (Open-Meteo), or one from the air pressure when offline.
 
-**Weather** shows the online forecast (hourly and 3 days, Open-Meteo) when the unit is on Wi-Fi. It always shows a barometer forecast from the BME280 pressure trend, which works offline.
+**Share** opens a page on your phone for names, networks, logs, settings and firmware. **Updates** are checked with SHA-256 and roll back by themselves if they do not start.
 
-**Console** starts a hotspot with a join QR code. From any browser you can download logs and waypoints, add Wi-Fi networks, edit settings and upload firmware.
-
-**Updates** checks GitHub releases. The download goes to the spare flash slot and is verified with SHA-256, and the bootloader rolls back automatically if the new version fails.
-
-**Also**: Torch (white or red), Level, Settings, status bar with a live-activity pill, deep sleep, CSV logs on the card.
+**Also**: Ask, Torch (white or red), Level, Setup, CSV logs on the card.
 
 **Scope**: receive and analyse, plus the unit's own LoRa messages. The firmware has no deauthentication, jamming or spoofing features.
 
 ### Controls
 
-| Control | Action |
-|---|---|
-| D-pad | Move focus; Left/Right switch tabs or change a setting |
-| A | Select; hold on an app icon for quick actions; unlock |
-| B | Back; hold for home |
-| Side button | Home; on the launcher, opens the shade |
-| SOS (hold 2 s) | Start or cancel SOS |
-| Lock switch | Always-on display, keys ignored (SOS still works) |
-| Touch | Tap; swipe down from the top for the shade, up from the bottom for home, right from the left edge for back; long-press an icon |
+See [docs/CONTROLS.md](docs/CONTROLS.md).
 
 ## What's next
 
@@ -163,22 +149,23 @@ Hardware additions (magnetometer, SDR, NFC, satellite) would come as sleds. Full
 | `firmware/` | ESP32-S3 firmware, simulator and unit tests (PlatformIO) |
 | `firmware/lib/ss_core` | Portable logic: pogo protocol, mesh, correlation, battery, geo, UBX, weather, OTA manifest, JSON, calendar |
 | `firmware/lib/ss_services` | Services, one per subsystem, running on the HAL |
-| `firmware/lib/ss_ui` | SignalOS (LVGL 9): shell, apps, theme, generated fonts and icons |
+| `firmware/lib/ss_gfx` | Renderer: shapes and outline letters, redraws only what changed |
+| `firmware/lib/ss_os` | SignalOS: model, screens, behaviour, the Hoist face |
 | `firmware/lib/ss_mock` | Mock for every HAL interface (simulator and tests) |
 | `firmware/src/device` | ESP32-S3 drivers and FreeRTOS tasks |
 | `firmware/src/sim` | Desktop simulator and screenshot renderer |
 | `firmware/src/web`, `web/` | Browser simulator (WebAssembly) in a device frame |
 | `sled/signalscout_sled` | Arduino App Lab app for the UNO Q (sketch + Python) |
-| `assets/` | Icon tiles (PNG, both profiles) and fonts (OFL) |
+| `assets/` | The Archivo font (OFL) |
 | `docs/` | [SignalOS](docs/SIGNALOS.md), [roadmap](docs/ROADMAP.md), [bring-up checklist](docs/BRINGUP.md), [protocol](docs/PROTOCOL.md), [hardware-verification list](docs/TODO.md), [pin map](docs/PINMAP.md) |
-| `tools/` | Pin-map, icon, font and test-vector generators, shared-file sync, release manifest |
+| `tools/` | Pin-map, outline and test-vector generators, shared-file sync, release manifest |
 
 ## Firmware design
 
 - **PlatformIO + Arduino-ESP32.** The Arduino core gives working Wi-Fi scan, NimBLE, SD and RadioLib support with little glue. The one place where it would cost performance, the QSPI display, uses the ESP-IDF SPI driver directly (`src/device/display.cpp`), which the Arduino core exposes.
 - **HAL.** `lib/ss_core/hal.h` has one interface per peripheral. Device implementations are in `src/device`, mocks in `lib/ss_mock`.
 - **Services.** One per subsystem (input, housekeeping, scan, sweep, GNSS, mesh, storage, network). On the device each runs in its own FreeRTOS task.
-- **Display.** Two 40-row DMA buffers so LVGL renders while the previous strip is on the wire; brightness changes are applied between flushes.
+- **Display.** Two 40-row DMA buffers: one is drawn while the other is on the wire. Only the parts that changed are sent.
 - **Message bus.** The UI pops `Event`s and pushes `Cmd`s and never touches a driver or a service.
 - **LoRa mesh.** RadioLib SX1262 at 500 kHz bandwidth, SF9. Managed flooding with a hop limit, duplicate suppression, random relay delay, SOS priority and a self-imposed 10 % airtime budget (SOS may exceed it).
 - **GNSS.** UBX only: CFG-VALSET at boot (NAV-PVT at 1 Hz, GPS + Galileo + BeiDou, optional power save).
@@ -204,20 +191,21 @@ A plain CMake build of the tests and simulator is also available (`firmware/CMak
 
 **Sled**: open `sled/signalscout_sled` in Arduino App Lab and run it on the UNO Q. Run `python3 tools/sync_shared.py` first if you changed `proto.h`.
 
-After a hardware change run `python3 tools/gen_pins.py`. Do not edit `pins.h` by hand. Icons: `python3 tools/gen_icons.py`; fonts: `tools/gen_fonts.sh` (needs `npm i -g lv_font_conv`).
+After a hardware change run `python3 tools/gen_pins.py`. Do not edit `pins.h` by hand. Letters, numerals and icons: `python3 tools/gen_outlines.py`.
 
 **Releases**: bump `SS_FW_VERSION` in `firmware/include/board.h`, then tag `v<version>`. The release workflow publishes `firmware.bin` and `manifest.json`, and devices offer the update.
 
 ## Status and known limitations
 
-The logic, UI and protocol are tested on the host (39 firmware tests, 7 sled tests) and the device firmware builds in CI. **Nothing here has run on the real boards yet.** Follow [docs/BRINGUP.md](docs/BRINGUP.md) for first power-on; [docs/TODO.md](docs/TODO.md) lists what needs hardware to confirm.
+The logic, UI and protocol are tested on the host (85 firmware tests, 7 sled tests, 123 rendered states) and the device firmware builds in CI. **Nothing here has run on the real boards yet.** Follow [docs/BRINGUP.md](docs/BRINGUP.md) for first power-on; [docs/TODO.md](docs/TODO.md) lists what needs hardware to confirm.
 
-- The display driver assumes the panel uses a CO5300 controller at 410 x 502 with a 22-column offset. Confirm against the panel datasheet.
+- The display driver assumes a CO5300 controller at 368 x 448 with a 16-column offset. The offset is not confirmed yet.
+- Only the Hoist face is built so far.
 - The Sweep detector is broadband and uncalibrated until the constants in the sled sketch are set against a known source.
 - The navigation arrow uses GPS course over ground, so it only settles while moving. There is no magnetometer.
 - Messages are canned quick replies; there is no keyboard.
-- Touch assumes an FT3168 or CST816 class controller (both probed) with axes matching the panel. Confirm during bring-up.
-- Over-the-air updates need a published release; until then the Updates app reports that it couldn't check.
+- Touch assumes an CST820 or FT3168 controller (both probed) with axes matching the panel. Confirm during bring-up.
+- Over-the-air updates need a published release; until then Updates says it could not look.
 - LoRa settings target the 902 to 928 MHz band (Canada/US). Check local rules before using it elsewhere.
 
 ## Contributing
@@ -226,4 +214,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems as described in
 
 ## License
 
-MIT, Copyright (c) 2026 Suvir Duggal. See [LICENSE](LICENSE). Covers the firmware, tools, PCB and enclosure files, and docs. The bundled Space Grotesk and JetBrains Mono fonts keep their own SIL Open Font License (see `assets/fonts/`).
+MIT, Copyright (c) 2026 Suvir Duggal. See [LICENSE](LICENSE). Covers the firmware, tools, PCB and enclosure files, and docs. The bundled Archivo font keeps its own SIL Open Font License (see `assets/fonts/`).

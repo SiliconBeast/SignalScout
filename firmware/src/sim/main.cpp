@@ -1,25 +1,17 @@
-// Desktop simulator: the real UI and services on mock drivers.
-//   sim                    interactive SDL window (build with -DSS_SDL)
-//   sim --shots <dir>      headless: walk every screen and write PNGs
-// Keys (SDL): arrows = D-pad, Z = A, X = B, H = side (home / shade), S = SOS (hold), L = lock switch; mouse = touch.
-#include <lvgl.h>
+// Desktop simulator.
+//   sim                    interactive window (build with -DSS_SDL)
+//   sim --shots <dir>      forces every state the device can be in and writes one PNG each
+// Keys: arrows = D-pad, Z = A, X = B, H = side button, S = SOS (hold), L = lock switch; mouse = touch.
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <string>
+#include <memory>
 #include <vector>
-#include <functional>
-#include "board.h"
-#include "services.h"
-#include "mocks.h"
-#include "ui.h"
+#include "sim.h"
 #ifdef SS_SDL
 #include <SDL2/SDL.h>
 #endif
-using namespace ss;
-
-static uint16_t fb[SS_LCD_W * SS_LCD_H];
-static void flush_cb(lv_display_t* d, const lv_area_t*, uint8_t*) { lv_display_flush_ready(d); }
+using namespace ss; using namespace ss::os;
 
 // Minimal PNG writer (stored deflate blocks, no compression library needed).
 static uint32_t crc_tab[256];
@@ -33,8 +25,8 @@ static void chunk(FILE* f, const char* type, const std::vector<uint8_t>& d) {
   uint32_t c = crc32(0, (const uint8_t*)type, 4); if (!d.empty()) c = crc32(c, d.data(), d.size());
   uint8_t cb[4] = {(uint8_t)(c >> 24), (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c}; fwrite(cb, 1, 4, f);
 }
-static bool write_png(const std::string& path) {
-  const int w = SS_LCD_W, h = SS_LCD_H; std::vector<uint8_t> raw; raw.reserve((size_t)h * (w * 3 + 1));
+static bool write_png(const std::string& path, const uint16_t* fb) {
+  const int w = gfx::W, h = gfx::H; std::vector<uint8_t> raw; raw.reserve((size_t)h * (w * 3 + 1));
   for (int y = 0; y < h; y++) {
     raw.push_back(0);
     for (int x = 0; x < w; x++) { uint16_t p = fb[y * w + x]; uint8_t r = (p >> 11) & 31, g = (p >> 5) & 63, b = p & 31;
@@ -54,133 +46,181 @@ static bool write_png(const std::string& path) {
   chunk(f, "IHDR", ih); chunk(f, "IDAT", z); chunk(f, "IEND", {}); fclose(f); return true;
 }
 
-// Touch: a scripted finger for the screenshot run (the SDL build uses the mouse).
-static struct { int x = 0, y = 0; bool down = false; } finger;
-static void touch_read(lv_indev_t*, lv_indev_data_t* d) { d->point.x = finger.x; d->point.y = finger.y; d->state = finger.down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED; }
+// ---------------------------------------------------------------- every state
+static const char* dir; static int bad = 0, made = 0; static const char* only = nullptr;
+using Fn = std::function<void(Sim&)>;
+// Prepares a used device, runs the story, takes the picture. `expect` names the page it must end on.
+static void scene(const char* name, int expect, const Fn& before, const Fn& story) {
+  if (only && !strstr(name, only)) return;
+  auto s = std::make_unique<Sim>(); s->used(); s->pressure(); if (before) before(*s);
+  s->step(9000); if (story) story(*s);
+  s->ui.still = true; s->step(120); made++;
+  if (expect >= 0 && s->ui.page() != expect) { fprintf(stderr, "%s: on page %d, expected %d\n", name, s->ui.page(), expect); bad++; }
+  const gfx::List& l = s->ui.screen().shown(); auto fault = [&](const char* what, const char* t) { fprintf(stderr, "%s: %s %s\n", name, what, t); bad++; };
+  if (l.full()) fault("drawing list is full", "");
+  for (int i = 0; i < l.size(); i++) { const gfx::Op& o = l.op(i); if (o.type != gfx::OP_TEXT) continue; float w = gfx::text_width(o.text.font, o.text.size, l.str(o)); if (o.text.size < 17) fault("text under 17 px:", l.str(o)); if (o.text.x < 0 || o.text.x + w > gfx::W + 0.5f || o.text.base > gfx::H - 3) fault("text off the edge:", l.str(o)); }
+  for (int i = 0; i < s->ui.hits().n; i++) { const auto& h = s->ui.hits().h[i]; if (h.r.w < 44 || (h.r.h < 44 && h.item != HIT_QUICK)) { char b[60]; snprintf(b, sizeof b, "item %d, %d x %d", h.item, h.r.w, h.r.h); fault("touch area under 44 px:", b); } }
+  if (!write_png(std::string(dir) + "/" + name + ".png", s->panel.fb)) bad++;
+}
+static void sams(Sim& s) { s.at(0xB7C4, 53.53765, -113.52907); s.at(0x3A10, 53.4966, -113.5300, 1, 0, 51); s.heard(0x7C21, mesh::HELLO, (const uint8_t*)"\x30", 1); s.skip(13 * 60000); s.press(KEY_SIDE); s.ui.vm.n_msg = 0; }
+static void online(Sim& s) { Settings q = s.svc.shared.settings; q.wifi = true; Cmd c(CMD_SET_SETTINGS); c.settings = q; s.bus.cmds.push(c); s.until([&] { return s.ui.vm.have_wx; }); s.step(500); }
+static void set(Sim& s, const std::function<void(Settings&)>& f) { Cmd c(CMD_SET_SETTINGS); c.settings = s.svc.shared.settings; f(c.settings); s.bus.cmds.push(c); s.step(100); }
+static void calm(Sim& s) { s.step(4500); s.press(KEY_SIDE); if (s.ui.page() != P_HOME) s.press(KEY_SIDE); }
+static void open(Sim& s, uint8_t p, int32_t a = 0, uint32_t ms = 400) { s.ui.open(p, a); s.step(ms); }
 
-struct Sim {
-  mock::Rig rig; Bus bus; Services svc{bus, rig.hal}; ui::Ui ui{bus};
-  void step(uint32_t ms) { for (uint32_t t = 0; t < ms; t += 10) { rig.clk.ms += 10; svc.tick_all(rig.clk.ms); ui.tick(rig.clk.ms); lv_tick_inc(10); lv_timer_handler(); } }
-  void press(uint16_t k, uint32_t settle = 500) { rig.buttons.mask = (uint16_t)((rig.buttons.mask & KEY_LOCK) | k); step(60); rig.buttons.mask &= KEY_LOCK; step(settle); }
-  void hold(uint16_t k, uint32_t ms, uint32_t settle = 400) { rig.buttons.mask = (uint16_t)((rig.buttons.mask & KEY_LOCK) | k); step(ms); rig.buttons.mask &= KEY_LOCK; step(settle); }
-  bool until(const std::function<bool()>& cond, uint32_t max_ms = 40000) { for (uint32_t t = 0; t < max_ms; t += 50) { if (cond()) return true; step(50); } return cond(); }
-  // finger: press at (x0,y0), move to (x1,y1) over ms, optionally lift
-  void drag(int x0, int y0, int x1, int y1, uint32_t ms, bool lift = true) {
-    finger.x = x0; finger.y = y0; finger.down = true; step(40);
-    for (uint32_t t = 10; t <= ms; t += 10) { finger.x = x0 + (x1 - x0) * (int)t / (int)ms; finger.y = y0 + (y1 - y0) * (int)t / (int)ms; step(10); }
-    if (lift) { finger.down = false; step(30); }
-  }
-  void lift(uint32_t settle = 400) { finger.down = false; step(settle); }
-  void tap(int x, int y, uint32_t settle = 500) { finger.x = x; finger.y = y; finger.down = true; step(80); finger.down = false; step(settle); }
-};
-
-static int shots(const char* dir) {
-  Sim s; int fails = 0;
-  auto shot = [&](const char* name) { s.step(40); std::string p = std::string(dir) + "/" + name + ".png"; if (!write_png(p)) { fprintf(stderr, "cannot write %s\n", p.c_str()); fails++; } else printf("wrote %s\n", p.c_str()); };
-  // A unit that has been used: waypoints, a saved network, three hours of falling pressure.
-  s.rig.storage.files["/waypoints.csv"] = "Truck,53.5310000,-113.5210000\nCamp,53.5120000,-113.5610000\nLookout,53.5290000,-113.5330000\n";
-  s.rig.storage.files["/wifi.txt"] = "HackerspaceYEG\tbe-excellent\n";
-  s.rig.storage.files["/settings.txt"] = "screen_off_s=240\n"; // long idle so the walk is not interrupted; the AOD shots wait it out
-  for (uint32_t t = 0; t <= 3 * 3600; t += 600) s.svc.house.plog.add(t, 1009.5f - t / 4000.0f);
-  s.rig.clk.ms = 3 * 3600 * 1000 + 5000; // the simulated clock continues after that history
-  lv_indev_t* in = lv_indev_create(); lv_indev_set_type(in, LV_INDEV_TYPE_POINTER); lv_indev_set_read_cb(in, touch_read);
-  s.ui.begin();
-  // first boot
-  s.step(1500); shot("01_setup_welcome");
-  s.press(KEY_A, 900); shot("02_setup_profile");
-  s.press(KEY_A, 900); shot("03_home_hackerspace");
-  s.rig.lora.peer = false; // the scripted mesh peer stays quiet until the Mesh screens
-  // Wi-Fi app
-  s.press(KEY_A); s.until([&] { return s.ui.vm.n_ap > 0 && s.ui.vm.n_ble > 0; }); s.step(6000); shot("04_wifi_networks");
-  s.press(KEY_RIGHT, 1200); shot("05_channels");
-  s.press(KEY_B, 700);
-  // shade: pulled with a finger, caught half-way, then released open
-  s.drag(205, 6, 205, 260, 260, false); shot("06_shade_pulling");
-  s.lift(500); shot("07_shade_hackerspace");
-  s.tap(19 + 42, 66 + 42, 300);            // Wi-Fi tile: join saved networks
-  s.until([&] { return s.ui.vm.net.state == NET_ONLINE; }, 20000); s.step(800);
-  s.drag(205, 420, 205, 60, 200); s.step(400);  // swipe the shade away
-  s.until([&] { return s.ui.vm.ota.state == OTA_AVAILABLE; }, 20000); s.step(200);
-  s.ui.notify(ui::N_UPDATE, ui::APP_UPDATES, "Update available", "SignalOS 1.2.0: Spectrum waterfall, faster GNSS start"); s.step(500); shot("08_banner");
-  // sweep (sled): grid row 2, column 1
-  s.step(4000);
-  s.press(KEY_DOWN); s.press(KEY_A, 600);
-  s.until([&] { return s.ui.vm.have_rf && s.ui.vm.rf_n > 100; }, 60000); s.until([&] { return s.ui.vm.rf.state == corr::UNEXPLAINED; }); s.step(2500); shot("09_sweep");
-  s.press(KEY_B, 700);
-  // today page (Hackerspace): left from column 1
-  s.press(KEY_LEFT, 1000); shot("10_today_hackerspace");
-  // console: hotspot + join QR
-  s.press(KEY_RIGHT, 700); s.press(KEY_DOWN); s.press(KEY_RIGHT); s.press(KEY_A, 600); s.press(KEY_A, 3800); shot("11_console_hotspot");
-  s.press(KEY_A, 400); s.press(KEY_B, 700);
+static int shots() {
+  Fn none; auto uses = [](int u) { return [u](Sim& s) { char b[80]; snprintf(b, sizeof b, "use=%d\nflag0=%d\nflag1=%d\nflag2=%d\n", u, USE_FLAGS[u][0], USE_FLAGS[u][1], USE_FLAGS[u][2]); s.used(b); }; };
+  // start-up
+  scene("001_boot", -1, [](Sim& s) { s.rig.flash.data.clear(); }, nullptr);
+  { auto s = std::make_unique<Sim>(); s->used(); s->step(1100); s->ui.still = true; if (!only) { write_png(std::string(dir) + "/001_boot.png", s->panel.fb); } }
+  scene("002_first_use", P_USE, [](Sim& s) { s.rig.flash.data.clear(); }, nullptr);
+  scene("003_home_new", P_HOME, [](Sim& s) { s.rig.flash.data.clear(); s.rig.gnss.silent = true; s.svc.house.plog = wx::PressureLog(); }, [](Sim& s) { s.press(KEY_A); });
+  // Home
+  scene("010_home_everyday", P_HOME, none, [](Sim& s) { sams(s); online(s); calm(s); });
+  scene("011_home_message", P_HOME, none, [](Sim& s) { sams(s); online(s); calm(s); s.text(0xB7C4, "Camp is at waypoint 2"); s.press(KEY_DOWN); s.press(KEY_A); s.press(KEY_DOWN); });
+  scene("012_home_wifi", P_HOME, uses(USE_WIFI), [](Sim& s) { set(s, [](Settings& q) { q.logging = true; }); s.step(5000); });
+  scene("013_home_outdoors", P_HOME, uses(USE_OUTDOORS), [](Sim& s) { sams(s); online(s); calm(s); });
+  scene("014_home_signals", P_HOME, uses(USE_SIGNALS), [](Sim& s) { s.step(5000); open(s, P_SWEEP, 0, 12500); s.until([&] { return s.ui.vm.rf.state == corr::UNEXPLAINED; }); s.press(KEY_SIDE); s.rig.ble.extra = true; s.skip(31000); s.step(9000); s.press(KEY_B); });
+  scene("015_home_running", P_HOME, none, [](Sim& s) { set(s, [](Settings& q) { q.logging = true; }); s.bus.cmds.push(Cmd(CMD_HOTSPOT, 1)); s.ui.vm.go_place(0); s.walking = true; s.step(3000); s.text(0xB7C4, "On my way"); s.press(KEY_B); });
+  scene("016_home_download", P_HOME, none, [](Sim& s) { online(s); s.until([&] { return s.ui.vm.ota.state == OTA_AVAILABLE; }); calm(s); open(s, P_UPDATE); s.press(KEY_A, 4000); s.press(KEY_SIDE); });
+  scene("017_home_low_battery", P_HOME, none, [](Sim& s) { s.rig.gauge.soc = 18; s.step(2500); s.press(KEY_DOWN); s.press(KEY_A); });
+  scene("018_home_lit", P_HOME, none, [](Sim& s) { sams(s); s.press(KEY_DOWN); s.press(KEY_DOWN); });
+  // around
+  scene("020_dim", P_HOME, none, [](Sim& s) { sams(s); online(s); calm(s); s.text(0xB7C4, "Camp?"); s.press(KEY_B); s.step(241000); });
+  scene("021_locked", -1, none, [](Sim& s) { s.rig.buttons.mask = KEY_LOCK; s.step(300); s.press(KEY_A, 100); });
+  scene("022_charging", -1, none, [](Sim& s) { s.rig.charger.chg = s.rig.charger.usb = true; s.step(242000); });
+  scene("023_alert", P_ALERT, none, [](Sim& s) { sams(s); s.text(0xB7C4, "Camp is at waypoint 2"); s.step(500); });
+  scene("024_banner", P_AIR, none, [](Sim& s) { open(s, P_AIR, 0, 4000); s.text(0xB7C4, "Camp is at waypoint 2"); s.step(600); });
+  scene("025_missed", P_MISSED, none, [](Sim& s) { online(s); s.until([&] { return s.ui.vm.ota.state == OTA_AVAILABLE; }); s.step(5000); open(s, P_TORCH); s.text(0xB7C4, "Camp is at waypoint 2"); s.press(KEY_B); open(s, P_MISSED); });
+  scene("026_missed_none", P_MISSED, none, [](Sim& s) { open(s, P_MISSED); });
+  scene("027_quick", P_QUICK, none, [](Sim& s) { s.press(KEY_SIDE); });
+  scene("028_tools", P_TOOLS, none, [](Sim& s) { s.tap(100, 50); s.press(KEY_DOWN); });
+  scene("029_shortcuts", P_HOLD, none, [](Sim& s) { s.tap(100, 50); s.press(KEY_DOWN); s.hold(KEY_A, 800); });
+  scene("030_flags", P_FLAGS, none, [](Sim& s) { open(s, P_FLAGS); });
+  // Wi-Fi and Bluetooth
+  scene("040_air_looking", P_AIR, none, [](Sim& s) { open(s, P_AIR, 0, 500); });
+  scene("041_air", P_AIR, none, [](Sim& s) { open(s, P_AIR, 0, 6000); });
+  scene("042_air_scrolled", P_AIR, none, [](Sim& s) { open(s, P_AIR, 0, 4000); for (int i = 0; i < 7; i++) s.press(KEY_DOWN); });
+  scene("043_air_none", P_AIR, [](Sim& s) { s.rig.wifi.aps.clear(); }, [](Sim& s) { open(s, P_AIR, 0, 3000); });
+  scene("044_network", P_NET, none, [](Sim& s) { open(s, P_AIR, 0, 50000); s.press(KEY_A); });
+  scene("045_channels", P_CHAN, none, [](Sim& s) { open(s, P_AIR, 0, 4000); s.press(KEY_RIGHT); });
+  scene("046_bluetooth", P_BT, none, [](Sim& s) { open(s, P_BT, 0, 9000); s.rig.ble.extra = true; s.step(9000); });
+  scene("047_bluetooth_none", P_BT, [](Sim& s) { s.rig.ble.count = 0; }, [](Sim& s) { open(s, P_BT, 0, 6000); });
+  scene("048_device", P_BLE, none, [](Sim& s) { open(s, P_BT, 0, 9000); s.rig.ble.extra = true; s.step(40000); s.press(KEY_A); });
+  scene("049_find", P_FIND, none, [](Sim& s) { open(s, P_BT, 0, 9000); s.press(KEY_A); s.press(KEY_A); s.step(30000); });
+  scene("050_find_lost", P_FIND, none, [](Sim& s) { open(s, P_BT, 0, 9000); s.press(KEY_DOWN); s.press(KEY_A); s.press(KEY_A); s.step(12000); s.rig.ble.count = 0; s.step(12000); });
+  // Sweep
+  scene("060_sweep_no_sled", P_SWEEP, [](Sim& s) { s.rig.sled.attached = false; }, [](Sim& s) { open(s, P_SWEEP); });
+  scene("061_sweep_waking", P_SWEEP, none, [](Sim& s) { s.rig.sled.silent = true; open(s, P_SWEEP); });
+  scene("0615_sweep_comparing", P_SWEEP, none, [](Sim& s) { open(s, P_SWEEP, 0, 900); });
+  scene("062_sweep_explained", P_SWEEP, none, [](Sim& s) { open(s, P_SWEEP, 0, 9000); s.until([&] { return s.ui.vm.rf.state == corr::EXPLAINED; }); s.step(500); });
+  scene("063_sweep_quiet", P_SWEEP, none, [](Sim& s) { s.rig.sled.low = true; open(s, P_SWEEP, 0, 9000); });
+  scene("064_sweep_unexplained", P_SWEEP, none, [](Sim& s) { open(s, P_SWEEP, 0, 9000); s.until([&] { return s.ui.vm.rf.state == corr::UNEXPLAINED; }); s.step(800); });
+  // places
+  scene("070_where_looking", P_WHERE, [](Sim& s) { s.rig.gnss.ttff_ms = 1u << 30; }, [](Sim& s) { open(s, P_WHERE); });
+  scene("071_where", P_WHERE, none, [](Sim& s) { open(s, P_WHERE); });
+  scene("072_name", P_NAME, none, [](Sim& s) { open(s, P_WHERE); s.press(KEY_A, 400); });
+  scene("073_places", P_PLACES, none, [](Sim& s) { open(s, P_PLACES); });
+  scene("074_places_none", P_PLACES, [](Sim& s) { s.rig.flash.data["places"] = ""; }, [](Sim& s) { open(s, P_PLACES); });
+  scene("075_place", P_PLACE, none, [](Sim& s) { open(s, P_PLACES); s.press(KEY_A); });
+  scene("076_places_full", P_NOSAVE, [](Sim& s) { std::string t; for (int i = 1; i <= 16; i++) t += "Place " + std::to_string(i) + ",53.5" + std::to_string(200 + i * 13) + ",-113.53\n"; s.rig.flash.data["places"] = t; }, [](Sim& s) { open(s, P_QUICK); for (int i = 0; i < 3; i++) s.press(KEY_DOWN); s.press(KEY_A, 400); });
+  scene("077_save_no_gps", P_NOSAVE, [](Sim& s) { s.rig.gnss.silent = true; }, [](Sim& s) { open(s, P_PLACES); for (int i = 0; i < 5; i++) s.press(KEY_DOWN); s.press(KEY_A, 400); });
+  scene("078_places_no_position", P_PLACES, [](Sim& s) { s.rig.gnss.silent = true; s.rig.flash.data.erase("last"); }, [](Sim& s) { open(s, P_PLACES); });
+  scene("079_places_sixteen", P_PLACES, [](Sim& s) { std::string t; for (int i = 1; i <= 16; i++) t += "Place " + std::to_string(i) + ",53.5" + std::to_string(200 + i * 13) + ",-113.53\n"; s.rig.flash.data["places"] = t; }, [](Sim& s) { open(s, P_PLACES); for (int i = 0; i < 9; i++) s.press(KEY_DOWN); });
+  // going
+  auto go = [](Sim& s) { open(s, P_PLACES); s.press(KEY_DOWN); s.press(KEY_A); s.press(KEY_A); };
+  scene("080_go_standing", P_GO, none, [go](Sim& s) { go(s); });
+  scene("081_go", P_GO, none, [go](Sim& s) { go(s); s.walking = true; s.step(4000); });
+  scene("082_go_lost", P_GO, none, [go](Sim& s) { go(s); s.walking = true; s.step(4000); s.rig.gnss.silent = true; s.step(8000); });
+  scene("083_arrived", P_THERE, none, [go](Sim& s) { go(s); s.walking = true; s.pace = 6; s.until([&] { return s.ui.page() == P_THERE; }, 400000); });
+  // friends
+  scene("090_mesh_nobody", P_MESH, [](Sim& s) { s.rig.flash.data["names"] = ""; }, [](Sim& s) { open(s, P_MESH); });
+  scene("091_mesh", P_MESH, none, [](Sim& s) { sams(s); s.text(0xB7C4, "At the trailhead, heading up"); s.press(KEY_A); s.press(KEY_A); s.step(3000); s.press(KEY_A); s.skip(400000); s.press(KEY_SIDE); s.text(0xB7C4, "Camp is at waypoint 2"); s.press(KEY_B); open(s, P_MESH); });
+  scene("092_mesh_no_messages", P_MESH, none, [](Sim& s) { sams(s); open(s, P_MESH); });
+  scene("093_people", P_PEOPLE, none, [](Sim& s) { sams(s); open(s, P_PEOPLE); });
+  scene("094_person", P_PERSON, none, [](Sim& s) { sams(s); open(s, P_PERSON, 0xB7C4); });
+  scene("095_person_no_place", P_PERSON, none, [](Sim& s) { sams(s); open(s, P_PERSON, 0x7C21); });
+  scene("096_reply", P_REPLY, none, [](Sim& s) { sams(s); open(s, P_REPLY, 0xB7C4); });
+  scene("097_reply_scrolled", P_REPLY, none, [](Sim& s) { sams(s); open(s, P_REPLY, 0xB7C4); for (int i = 0; i < 9; i++) s.press(KEY_DOWN); });
+  scene("098_sending", P_SENT, [](Sim& s) { s.rig.lora.answer = false; }, [](Sim& s) { sams(s); open(s, P_REPLY, 0xB7C4); s.press(KEY_A, 9000); });
+  scene("099_delivered", P_SENT, none, [](Sim& s) { sams(s); open(s, P_REPLY, 0xB7C4); s.press(KEY_A, 3000); });
+  scene("100_no_answer", P_SENT, [](Sim& s) { s.rig.lora.answer = false; }, [](Sim& s) { sams(s); open(s, P_REPLY, 0xB7C4); s.press(KEY_A, 26000); });
+  scene("101_mesh_off", P_MESH, none, [](Sim& s) { set(s, [](Settings& q) { q.mesh = false; }); open(s, P_MESH); });
+  scene("102_friend_asks", P_ASKED, none, [](Sim& s) { sams(s); s.heard(0xB7C4, mesh::ASK_POS, nullptr, 0); s.step(400); });
+  scene("103_ask_answered", P_PERSON, none, [](Sim& s) { sams(s); open(s, P_PERSON, 0xB7C4); s.press(KEY_DOWN); s.press(KEY_DOWN); s.press(KEY_A, 4000); });
+  scene("104_radio_silent", P_MESH, [](Sim& s) { s.rig.lora.fail = true; }, [](Sim& s) { s.step(9000); open(s, P_MESH); s.step(6000); });
+  // ask, sky, tools
+  scene("110_ask", P_ASK, none, [](Sim& s) { open(s, P_ASK); });
+  scene("111_sky", P_SKY, none, [](Sim& s) { online(s); s.step(5000); open(s, P_SKY); });
+  scene("112_sky_offline", P_SKY, none, [](Sim& s) { open(s, P_SKY); });
+  scene("113_sky_learning", P_SKY, [](Sim& s) { s.svc.house.plog = wx::PressureLog(); }, [](Sim& s) { open(s, P_SKY); });
+  scene("114_sky_no_sensor", P_SKY, [](Sim& s) { s.rig.env.ok = false; }, [](Sim& s) { open(s, P_SKY); });
+  scene("115_level", P_LEVEL, none, [](Sim& s) { open(s, P_LEVEL, 0, 1500); });
+  scene("116_level_flat", P_LEVEL, [](Sim& s) { s.rig.imu.x = s.rig.imu.y = 0; }, [](Sim& s) { open(s, P_LEVEL, 0, 1500); });
+  scene("117_level_broken", P_LEVEL, [](Sim& s) { s.rig.hal.faults = F_IMU; }, [](Sim& s) { open(s, P_LEVEL); });
+  scene("118_torch", P_TORCH, none, [](Sim& s) { open(s, P_TORCH); });
+  scene("119_torch_red", P_TORCH, none, [](Sim& s) { open(s, P_TORCH); s.press(KEY_A); s.press(KEY_DOWN); });
+  scene("120_share_off", P_SHARE, none, [](Sim& s) { open(s, P_SHARE); });
+  scene("121_share_code", P_SHARE, none, [](Sim& s) { open(s, P_SHARE); s.press(KEY_A, 1000); });
+  scene("122_share_joined", P_SHARE, none, [](Sim& s) { open(s, P_SHARE); s.press(KEY_A, 9000); });
   // updates
-  s.press(KEY_DOWN); s.press(KEY_A, 700); shot("12_updates_available");
-  s.press(KEY_A, 3200); shot("13_updates_downloading");
-  s.press(KEY_B, 900); shot("14_live_activity_pill");
-  s.until([&] { return s.ui.vm.ota.state == OTA_READY; }, 20000); s.step(4200);
-  // quick actions: hold A on Mesh
-  s.press(KEY_UP); s.press(KEY_RIGHT); s.hold(KEY_A, 800, 600); shot("15_quick_actions");
-  s.press(KEY_B, 500);
-  // settings
-  s.press(KEY_DOWN); s.press(KEY_A, 700);
-  for (int i = 0; i < 3; i++) s.press(KEY_DOWN, 200);
-  s.step(500); shot("16_settings");
-  s.press(KEY_B, 700);
-  // idle -> always-on display, wake -> lock screen with notifications, swipe up to unlock
-  s.step(241000); shot("17_aod_hackerspace");
-  s.press(KEY_SIDE, 600); shot("18_lock_screen");
-  s.drag(205, 470, 205, 200, 220); s.step(600);
-  s.rig.lora.peer = true;
-  // switch profile from the shade
-  s.drag(205, 6, 205, 420, 260); s.step(400); s.tap(19 + 3 * 96 + 42, 66 + 96 + 42, 600); shot("19_shade_adventure");
-  s.drag(205, 420, 205, 60, 200); s.step(800); shot("20_home_adventure");
-  s.press(KEY_LEFT); s.press(KEY_LEFT); s.press(KEY_LEFT, 1000); shot("21_today_adventure");
-  // weather (first widget)
-  s.press(KEY_UP); s.press(KEY_UP); s.press(KEY_A, 900); shot("22_weather");
-  s.press(KEY_B, 700);
-  // navigate
-  s.press(KEY_RIGHT, 700); s.press(KEY_RIGHT); s.press(KEY_A, 900); shot("23_waypoints");
-  s.press(KEY_DOWN); s.press(KEY_A, 3000); shot("24_navigate");
-  s.press(KEY_B, 600); s.press(KEY_LEFT, 600); shot("25_position");
-  s.press(KEY_LEFT, 600); s.press(KEY_A); s.press(KEY_DOWN); s.press(KEY_A);
-  s.until([&] { return s.ui.vm.n_msg >= 4; }, 30000); s.step(3000); shot("26_mesh");
-  s.press(KEY_B, 700);
-  // level and torch
-  s.press(KEY_DOWN); s.press(KEY_RIGHT); s.press(KEY_A, 1500); shot("27_level");
-  s.press(KEY_B, 600); s.press(KEY_LEFT); s.press(KEY_A, 700); s.press(KEY_A, 600); shot("28_torch_red");
-  s.press(KEY_B, 600);
-  // AOD (Adventure) and an SOS
-  s.step(241000); shot("29_aod_adventure");
-  s.rig.buttons.mask = KEY_SOS; s.step(2300); s.rig.buttons.mask = 0; s.step(2500); shot("30_sos_lock");
-  s.rig.buttons.mask = KEY_SOS; s.step(2300); s.rig.buttons.mask = 0; s.step(1000);
-  return fails;
+  scene("130_update_offline", P_UPDATE, none, [](Sim& s) { open(s, P_UPDATE); });
+  scene("131_update_could_not", P_UPDATE, none, [](Sim& s) { open(s, P_UPDATE); s.press(KEY_A); });
+  scene("132_update_new", P_UPDATE, none, [](Sim& s) { online(s); s.step(5000); open(s, P_UPDATE); });
+  scene("133_update_downloading", P_UPDATE, none, [](Sim& s) { online(s); s.step(5000); open(s, P_UPDATE); s.press(KEY_A, 5400); });
+  scene("134_update_ready", P_UPDATE, none, [](Sim& s) { online(s); s.step(5000); open(s, P_UPDATE); s.press(KEY_A, 11000); });
+  scene("135_update_went_back", P_UPDATE, [](Sim& s) { s.rig.sys.back = true; }, nullptr);
+  scene("136_update_newest", P_UPDATE, none, [](Sim& s) { s.ui.open(P_UPDATE); Event e(EV_OTA, s.rig.clk.ms); e.u.ota.state = OTA_UP_TO_DATE; s.bus.events.push(e); s.step(100); });
+  // setup
+  for (auto& q : std::vector<std::pair<const char*, int>>{{"140_setup", P_SETUP}, {"141_setup_screen", P_SCREEN}, {"142_setup_wifi_off", P_WIFI}, {"144_setup_radio", P_RADIO}, {"145_setup_units", P_UNITS}, {"146_setup_card", P_CARD}, {"147_setup_about", P_ABOUT}, {"148_setup_face", P_FACE}}) scene(q.first, q.second, none, [q](Sim& s) { open(s, (uint8_t)q.second); if (q.second != P_SETUP) s.press(KEY_DOWN); });
+  scene("143_setup_wifi", P_WIFI, none, [](Sim& s) { online(s); s.step(5000); open(s, P_WIFI); });
+  scene("149_wifi_unknown", P_WIFI, [](Sim& s) { s.rig.net.offline = true; }, [](Sim& s) { set(s, [](Settings& q) { q.wifi = true; }); open(s, P_WIFI, 0, 16000); });
+  // power and parts
+  scene("150_low", P_LOW, none, [](Sim& s) { s.rig.gauge.soc = 20; s.step(2500); });
+  scene("151_dying", P_DYING, none, [](Sim& s) { s.rig.gauge.soc = 5; s.step(2500); });
+  scene("152_off", P_OFF, none, [](Sim& s) { open(s, P_OFF); });
+  scene("153_sled_on", P_HOME, [](Sim& s) { s.rig.sled.attached = false; }, [](Sim& s) { s.rig.sled.attached = true; s.step(1800); });
+  scene("154_card_out", P_NOCARD, none, [](Sim& s) { set(s, [](Settings& q) { q.logging = true; }); s.step(500); s.rig.storage.present = false; s.step(3600); s.press(KEY_A); });
+  scene("155_no_card", P_CARD, [](Sim& s) { s.rig.storage.present = false; }, [](Sim& s) { open(s, P_CARD); });
+  scene("156_part_silent", P_FAULT, [](Sim& s) { s.rig.hal.faults = F_IMU; }, nullptr);
+  // SOS
+  auto sos = [](Sim& s) { s.rig.buttons.mask |= KEY_SOS; s.step(2100); s.rig.buttons.mask &= (uint16_t)~KEY_SOS; };
+  scene("160_sos_holding", -1, none, [](Sim& s) { s.rig.buttons.mask = KEY_SOS; s.step(1300); });
+  scene("161_sos", -1, [](Sim& s) { s.rig.lora.answer = false; }, [sos](Sim& s) { sos(s); s.step(2000); });
+  scene("162_sos_last_place", -1, [](Sim& s) { s.rig.lora.answer = false; }, [sos](Sim& s) { s.rig.gnss.silent = true; s.skip(400000); sos(s); s.step(2000); });
+  scene("163_sos_no_place", -1, [](Sim& s) { s.rig.lora.answer = false; s.rig.gnss.silent = true; s.rig.flash.data.erase("last"); }, [sos](Sim& s) { sos(s); s.step(2000); });
+  scene("164_sos_reached", -1, none, [sos](Sim& s) { sams(s); sos(s); s.step(4000); });
+  scene("165_sos_coming", -1, none, [sos](Sim& s) { sams(s); sos(s); s.step(4000); Event e(EV_SENT, s.rig.clk.ms); e.u.sent.kind = mesh::SOS; e.u.sent.state = SENT_OK; e.u.sent.by = 0xB7C4; e.u.sent.person = true; s.bus.events.push(e); s.step(100); });
+  scene("166_sos_radio_silent", -1, [](Sim& s) { s.rig.lora.fail = true; }, [sos](Sim& s) { sos(s); s.step(2000); });
+  scene("167_sos_stopped", -1, none, [sos](Sim& s) { sos(s); s.step(3000); sos(s); s.step(500); });
+  scene("168_friend_sos", -1, none, [](Sim& s) { sams(s); s.at(0xB7C4, 53.53765, -113.52907, 1, 0, 40, mesh::SOS); s.step(500); });
+  scene("169_friend_sos_locked", -1, none, [](Sim& s) { s.rig.buttons.mask = KEY_LOCK; s.step(5000); s.at(0xB7C4, 53.53765, -113.52907, 2, 12, 40, mesh::SOS); s.step(500); });
+  scene("170_friend_sos_no_place", -1, none, [](Sim& s) { s.at(0xB7C4, 0, 0, 0, mesh::AGE_UNKNOWN, 40, mesh::SOS); s.step(500); });
+  scene("171_friend_sos_put_aside", P_HOME, none, [](Sim& s) { s.at(0xB7C4, 53.53765, -113.52907, 1, 0, 40, mesh::SOS); s.step(500); s.press(KEY_B); });
+  scene("172_sos_hold_to_stop", -1, none, [sos](Sim& s) { sos(s); s.step(2000); s.rig.buttons.mask = KEY_SOS; s.step(1200); });
+  // awkward contents
+  scene("180_long_names", P_PEOPLE, [](Sim& s) { s.rig.flash.data["names"] = "B7C4,0,Wolfeschleg\n3A10,0,Zo\xC3\xAB M\xC3\xBCller\n"; }, [](Sim& s) { sams(s); open(s, P_PEOPLE); });
+  scene("181_long_message", P_ALERT, none, [](Sim& s) { s.text(0xB7C4, "Bridge is out past the second marker, take the upper trail back"); s.step(500); });
+  scene("182_imperial", P_HOME, [](Sim& s) { s.used("metric=0\n"); }, [](Sim& s) { sams(s); online(s); calm(s); });
+  scene("183_imperial_go", P_GO, [](Sim& s) { s.used("metric=0\n"); }, [go](Sim& s) { go(s); s.walking = true; s.step(4000); });
+  printf("%d pictures, %d problems\n", made, bad); return bad;
 }
 
 int main(int argc, char** argv) {
-  lv_init();
-  if (argc >= 3 && !strcmp(argv[1], "--shots")) {
-    lv_display_t* d = lv_display_create(SS_LCD_W, SS_LCD_H);
-    lv_display_set_buffers(d, fb, nullptr, sizeof fb, LV_DISPLAY_RENDER_MODE_DIRECT);
-    lv_display_set_flush_cb(d, flush_cb);
-    return shots(argv[2]);
-  }
+  if (argc >= 3 && !strcmp(argv[1], "--shots")) { dir = argv[2]; if (argc > 3) only = argv[3]; return shots(); }
 #ifdef SS_SDL
-  lv_sdl_window_create(SS_LCD_W, SS_LCD_H); lv_sdl_mouse_create();
-  Sim s; s.ui.begin(); bool lock = false, l_prev = false; uint32_t last = SDL_GetTicks();
-  for (;;) {
-    SDL_PumpEvents(); const Uint8* k = SDL_GetKeyboardState(nullptr);
-    if (k[SDL_SCANCODE_ESCAPE]) break;
-    if (k[SDL_SCANCODE_L] && !l_prev) lock = !lock; l_prev = k[SDL_SCANCODE_L];
-    uint16_t m = 0;
-    if (k[SDL_SCANCODE_UP]) m |= KEY_UP; if (k[SDL_SCANCODE_DOWN]) m |= KEY_DOWN; if (k[SDL_SCANCODE_LEFT]) m |= KEY_LEFT; if (k[SDL_SCANCODE_RIGHT]) m |= KEY_RIGHT;
-    if (k[SDL_SCANCODE_Z]) m |= KEY_A; if (k[SDL_SCANCODE_X]) m |= KEY_B; if (k[SDL_SCANCODE_H]) m |= KEY_SIDE; if (k[SDL_SCANCODE_S]) m |= KEY_SOS;
-    if (lock) m |= KEY_LOCK;
-    s.rig.buttons.mask = m;
-    uint32_t t = SDL_GetTicks(); while ((uint32_t)(t - last) >= 10) { last += 10; s.step(10); }
-    SDL_Delay(4);
+  SDL_Init(SDL_INIT_VIDEO); SDL_Window* w = SDL_CreateWindow("Signal Scout", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, gfx::W, gfx::H, 0); SDL_Renderer* r = SDL_CreateRenderer(w, -1, 0); SDL_Texture* t = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, gfx::W, gfx::H);
+  auto s = std::make_unique<Sim>(); s->used(); s->pressure(); s->rig.lora.peer = true; s->rig.lora.peer_every = 60000; bool lock = false; uint32_t last = SDL_GetTicks();
+  for (bool run = true; run;) {
+    SDL_Event e; while (SDL_PollEvent(&e)) { if (e.type == SDL_QUIT) run = false; if (e.type == SDL_KEYDOWN && !e.key.repeat && e.key.keysym.scancode == SDL_SCANCODE_L) lock = !lock; }
+    const Uint8* k = SDL_GetKeyboardState(nullptr); uint16_t m = lock ? KEY_LOCK : 0; const struct { int k; uint16_t b; } M[] = {{SDL_SCANCODE_UP, KEY_UP}, {SDL_SCANCODE_DOWN, KEY_DOWN}, {SDL_SCANCODE_LEFT, KEY_LEFT}, {SDL_SCANCODE_RIGHT, KEY_RIGHT}, {SDL_SCANCODE_Z, KEY_A}, {SDL_SCANCODE_X, KEY_B}, {SDL_SCANCODE_H, KEY_SIDE}, {SDL_SCANCODE_S, KEY_SOS}};
+    for (auto& q : M) if (k[q.k]) m |= q.b;
+    s->rig.buttons.mask = m; int x, y; bool down = SDL_GetMouseState(&x, &y) & 1; s->ui.touch(x, y, down, s->rig.clk.ms);
+    uint32_t now = SDL_GetTicks(), d = (now - last) / 10 * 10; if (d) { last += d; s->step(d > 200 ? 200 : d); }
+    if (s->panel.changed) { s->panel.changed = false; SDL_UpdateTexture(t, nullptr, s->panel.fb, gfx::W * 2); SDL_RenderCopy(r, t, nullptr, nullptr); SDL_RenderPresent(r); } SDL_Delay(8);
   }
-  return 0;
+  SDL_Quit(); return 0;
 #else
-  fprintf(stderr, "usage: %s --shots <output dir>   (interactive window needs an SDL build)\n", argv[0]);
-  return 2;
+  fprintf(stderr, "usage: %s --shots <output dir> [part of a name]   (the window needs an SDL build)\n", argv[0]); return 2;
 #endif
 }

@@ -1,63 +1,43 @@
-// Browser simulator: the real SignalOS UI and services on mock drivers,
-// compiled to WebAssembly (WASI reactor). tools/build_web.sh builds it;
-// web/index.html draws the frame buffer and feeds buttons and touch.
-#include <lvgl.h>
-#include <string.h>
-#include "board.h"
-#include "services.h"
-#include "mocks.h"
-#include "ui.h"
+// Browser simulator: the real SignalOS and services on simulated parts, compiled
+// to WebAssembly (WASI reactor) by tools/build_web.sh. web/index.html shows it.
+#include "../sim/sim.h"
 using namespace ss;
-
 #define EXPORT(name) extern "C" __attribute__((export_name(name)))
 
-static uint16_t fb[SS_LCD_W * SS_LCD_H];
-static uint32_t rgba[SS_LCD_W * SS_LCD_H];
-static bool dirty = true;
-static void flush_cb(lv_display_t* d, const lv_area_t*, uint8_t*) { dirty = true; lv_display_flush_ready(d); }
-static struct { int x = 0, y = 0; bool down = false; } finger;
-static void touch_read(lv_indev_t*, lv_indev_data_t* d) { d->point.x = finger.x; d->point.y = finger.y; d->state = finger.down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED; }
+static Sim* sim = nullptr; static uint32_t rgba[gfx::W * gfx::H];
 
-struct Sim { mock::Rig rig; Bus bus; Services svc{bus, rig.hal}; ui::Ui ui{bus}; };
-static Sim* sim = nullptr;
-
-EXPORT("ss_init") void ss_init() {
-  lv_init();
-  lv_display_t* d = lv_display_create(SS_LCD_W, SS_LCD_H);
-  lv_display_set_buffers(d, fb, nullptr, sizeof fb, LV_DISPLAY_RENDER_MODE_DIRECT);
-  lv_display_set_flush_cb(d, flush_cb);
-  lv_indev_t* in = lv_indev_create(); lv_indev_set_type(in, LV_INDEV_TYPE_POINTER); lv_indev_set_read_cb(in, touch_read);
-  sim = new Sim();
-  // a unit that has been used: waypoints, a saved network, three hours of pressure history
-  sim->rig.storage.files["/waypoints.csv"] = "Truck,53.5310000,-113.5210000\nCamp,53.5120000,-113.5610000\nLookout,53.5290000,-113.5330000\n";
-  sim->rig.storage.files["/wifi.txt"] = "HackerspaceYEG\tbe-excellent\n";
-  for (uint32_t t = 0; t <= 3 * 3600; t += 600) sim->svc.house.plog.add(t, 1009.5f - t / 4000.0f);
-  sim->rig.clk.ms = 3 * 3600 * 1000 + 5000;
-  sim->ui.begin();
+EXPORT("ss_init") void ss_init(uint32_t unix_now, int tz_min, int first_time) {
+  delete sim; const uint32_t t0 = 3 * 3600 * 1000 + 5000; sim = new Sim(t0);
+  char st[80]; snprintf(st, sizeof st, "screen_off_s=60\ntz_min=%d\nsetup_done=%d\n", tz_min, first_time ? 0 : 1); sim->used(st); sim->pressure(); sim->rig.imu.y = 0.03f;
+  sim->rig.gnss.unix0 = unix_now - t0 / 1000; sim->rig.net.unix_at_0 = unix_now - t0 / 1000; sim->rig.net.tz_s = tz_min * 60; sim->rig.lora.peer_pos = {535376500, -1135290700, 64, mesh::FIX_LIVE, 0};
+  sim->step(300); sim->at(0x3A10, 53.4966, -113.5300, mesh::FIX_LIVE, 0, 51); sim->at(0xB7C4, 53.53765, -113.52907); sim->ui.vm.n_msg = 0;
 }
-// Advance simulated time (call with the real elapsed ms, capped by the page).
-EXPORT("ss_step") void ss_step(uint32_t ms) {
-  for (uint32_t t = 0; t < ms; t += 10) { sim->rig.clk.ms += 10; sim->svc.tick_all(sim->rig.clk.ms); sim->ui.tick(sim->rig.clk.ms); lv_tick_inc(10); }
-  lv_timer_handler();
-}
+EXPORT("ss_step") void ss_step(uint32_t ms) { sim->step(ms); }
 EXPORT("ss_keys") void ss_keys(uint32_t mask) { sim->rig.buttons.mask = (uint16_t)mask; }
-EXPORT("ss_touch") void ss_touch(int x, int y, int down) { finger.x = x; finger.y = y; finger.down = down != 0; }
-EXPORT("ss_sled") void ss_sled(int attached) { sim->rig.sled.attached = attached != 0; if (!attached) sim->rig.sled.out.clear(); }
-EXPORT("ss_charging") void ss_charging(int on) { sim->rig.charger.chg = on != 0; sim->rig.charger.usb = on != 0; }
+EXPORT("ss_touch") void ss_touch(int x, int y, int down) { sim->ui.touch(x, y, down != 0, sim->rig.clk.ms); }
+// Things a friend can do: 0 write, 1 ask where you are, 2 send an SOS, 3 say they are OK, 4 send where they are.
+EXPORT("ss_friend") void ss_friend(int what) {
+  static int n = 0; static const char* M[] = {"Camp is at waypoint 2", "At the trailhead, heading up", "Weather turning, back by 5", "Did you bring the stove?"}; auto& l = sim->rig.lora; uint8_t b[12]; mesh::pack(l.peer_pos, b);
+  if (what == 0) { const char* t = M[n++ % 4]; sim->heard(0xB7C4, mesh::TEXT, (const uint8_t*)t, (uint8_t)strlen(t)); } else if (what == 1) sim->heard(0xB7C4, mesh::ASK_POS, nullptr, 0); else sim->heard(0xB7C4, what == 2 ? mesh::SOS : what == 3 ? mesh::SOS_CLEAR : mesh::POSITION, b, 12);
+}
+enum { W_SLED, W_USB, W_GPS, W_CARD, W_FRIENDS, W_BATTERY, W_INTERNET, W_WALK, W_TAG, W_RADIO, W_WATER };
+EXPORT("ss_world") void ss_world(int what, int v) {
+  auto& r = sim->rig;
+  switch (what) {
+    case W_SLED: r.sled.attached = v; if (!v) r.sled.out.clear(); break; case W_USB: r.charger.chg = r.charger.usb = v; break; case W_GPS: r.gnss.silent = !v; break; case W_CARD: r.storage.present = v; break;
+    case W_FRIENDS: r.lora.answer = v; break; case W_BATTERY: r.gauge.soc = (float)v; break; case W_INTERNET: r.net.offline = !v; break; case W_WALK: sim->walking = v; sim->pace = 6; if (!v) sim->stand(); break; case W_TAG: r.ble.extra = v; break; case W_RADIO: r.lora.fail = !v; { Cmd c(CMD_SET_SETTINGS); c.settings = sim->svc.shared.settings; c.settings.lora_power = v ? 20 : 19; sim->bus.cmds.push(c); } break;
+    case W_WATER: r.imu.x = (float)v / 100; r.imu.y = (float)v / 170; break; default: break;
+  }
+}
 EXPORT("ss_led") uint32_t ss_led() { return ((uint32_t)sim->rig.led.r << 16) | ((uint32_t)sim->rig.led.g << 8) | sim->rig.led.b; }
 EXPORT("ss_haptic_count") int ss_haptic_count() { return sim->rig.haptics.plays; }
 EXPORT("ss_siren") int ss_siren() { return sim->rig.siren.on ? sim->rig.siren.hz : 0; }
 EXPORT("ss_brightness") int ss_brightness() { return sim->rig.backlight.pct; }
-EXPORT("ss_width") int ss_width() { return SS_LCD_W; }
-EXPORT("ss_height") int ss_height() { return SS_LCD_H; }
+EXPORT("ss_going") int ss_going() { return sim->ui.vm.go.on; }
 // RGBA8888 copy of the frame, or 0 if nothing changed since the last call.
 EXPORT("ss_frame") uint32_t* ss_frame() {
-  if (!dirty) return nullptr;
-  dirty = false;
-  for (int i = 0; i < SS_LCD_W * SS_LCD_H; i++) {
-    uint16_t p = fb[i]; uint32_t r = (p >> 11) & 31, g = (p >> 5) & 63, b = p & 31;
-    r = (r << 3) | (r >> 2); g = (g << 2) | (g >> 4); b = (b << 3) | (b >> 2);
-    rgba[i] = 0xFF000000u | (b << 16) | (g << 8) | r;
-  }
+  if (!sim->panel.changed) return nullptr;
+  sim->panel.changed = false;
+  for (int i = 0; i < gfx::W * gfx::H; i++) { uint16_t p = sim->panel.fb[i]; uint32_t r = (p >> 11) & 31, g = (p >> 5) & 63, b = p & 31; rgba[i] = 0xFF000000u | (((b << 3) | (b >> 2)) << 16) | (((g << 2) | (g >> 4)) << 8) | ((r << 3) | (r >> 2)); }
   return rgba;
 }

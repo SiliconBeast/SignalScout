@@ -1,14 +1,17 @@
 # Controls
 
-| Control | Action |
+| Control | What it does |
 |---|---|
-| D-pad | Move focus; Left/Right switch tabs or change a setting |
-| A | Select; hold on an app icon for quick actions; unlock |
-| B | Back; hold for home |
-| Side button | Home; on the launcher, opens the shade |
-| SOS (hold 2 s) | Start or cancel SOS |
-| Lock switch | Always-on display, keys ignored (SOS still works) |
-| Touch | Tap; swipe down from the top for the shade, up from the bottom for home, right from the left edge for back; long-press an icon |
+| Up / Down | Move the lit item. In Torch: brightness |
+| Left / Right | Next screen of the same tool. In Setup: change the value |
+| A | Do the lit thing. Hold: shortcuts |
+| B | Back. Hold: Home |
+| Side button | Home. On Home: Quick panel |
+| SOS (hold 2 s) | Start or stop SOS, from any screen, locked or not. During SOS, A mutes the siren |
+| Lock switch | Dim clock, buttons ignored except SOS |
+| Touch | Tap anything. On Home, the clock opens all tools and the battery opens the Quick panel. Swipe down from the top for Quick, up from the bottom for Home, right from the left edge to go back |
+
+The first press on a dimmed screen only wakes it.
 
 ## Simulator keys
 

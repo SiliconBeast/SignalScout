@@ -23,8 +23,8 @@ static SemaphoreHandle_t sd_mutex = nullptr;
 void sd_lock() { if (!sd_mutex) sd_mutex = xSemaphoreCreateRecursiveMutex(); xSemaphoreTakeRecursive(sd_mutex, portMAX_DELAY); }
 void sd_unlock() { xSemaphoreGiveRecursive(sd_mutex); }
 
-static Bus* g_bus = nullptr; static Shared* g_sh = nullptr; static IStorage* g_store = nullptr;
-void net_attach(Bus* bus, Shared* shared, IStorage* storage) { g_bus = bus; g_sh = shared; g_store = storage; }
+static Bus* g_bus = nullptr; static Shared* g_sh = nullptr; static IFlash* g_flash = nullptr;
+void net_attach(Bus* bus, Shared* shared, IFlash* flash) { g_bus = bus; g_sh = shared; g_flash = flash; }
 
 // ------------------------------------------------------------------ HTTPS GET into a buffer
 struct Sink { char* buf; int cap, len; };
@@ -76,38 +76,58 @@ static void ota_task(void*) {
 static WebServer* web = nullptr;
 static const char PAGE_HEAD[] = R"HTML(<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Signal Scout</title><style>
-:root{color-scheme:dark}body{margin:0;background:#000;color:#e8eaed;font:15px/1.45 ui-monospace,Menlo,Consolas,monospace;padding:16px;max-width:720px}
-h1{font-size:20px;margin:0 0 4px}h2{font-size:13px;color:#39ff88;letter-spacing:.06em;margin:22px 0 8px}
-a{color:#39ff88}.card{border:1px solid #1d3a28;border-radius:12px;padding:12px 14px;margin:8px 0;background:#0a0d0b}
-input,textarea,button{font:inherit;background:#111;color:#e8eaed;border:1px solid #2a2e36;border-radius:8px;padding:8px;width:100%;box-sizing:border-box;margin:4px 0}
-button{background:#39ff88;color:#001a0c;border:0;font-weight:600}.dim{color:#8a919c}td{padding:2px 12px 2px 0}
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0 auto;background:#000;color:#e0dfd6;font:600 16px/1.45 Archivo,"Helvetica Neue",Arial,sans-serif;padding:18px 16px 60px;max-width:560px}
+h1{font-size:30px;line-height:1.1;font-weight:800;margin:0 0 4px}h2{font-size:20px;font-weight:800;margin:30px 0 8px}
+a{color:#c9982b}.card{background:#17191c;padding:14px;margin:4px 0}.dim{color:#a9acaf;font-weight:500}label{display:block;margin:8px 0 2px}
+input,textarea,button{font:inherit;color:inherit;background:#25282c;border:0;padding:12px;width:100%;min-height:46px;margin:2px 0}
+input:focus,textarea:focus{outline:3px solid #c9982b}button{background:#c9982b;color:#0a0a0b;font-weight:800;margin-top:8px}td{padding:3px 14px 3px 0}
 </style></head><body><h1>Signal Scout</h1>)HTML";
 
 static void send_page(const String& body) { web->send(200, "text/html", String(PAGE_HEAD) + body + "</body></html>"); }
 static String esc(const String& s) { String o; for (char c : s) { if (c == '<') o += "&lt;"; else if (c == '&') o += "&amp;"; else if (c == '"') o += "&quot;"; else o += c; } return o; }
 
+// name<TAB>... lists kept inside the device ("places": name,lat,lon  "names": id,mine,name)
+static String kept(const char* key) { static char b[1024]; int n = g_flash ? g_flash->read(key, b, sizeof b - 1) : -1; b[n > 0 ? n : 0] = 0; return String(b); }
+template <class F> static void each_line(const String& t, F f) { int at = 0, i = 0; while (at < (int)t.length()) { int e = t.indexOf('\n', at); if (e < 0) e = t.length(); if (e > at) f(t.substring(at, e), i++); at = e + 1; } }
 static void h_root() {
-  String b = "<div class=dim>SignalOS " SS_FW_VERSION "</div>";
-  if (g_sh) {
-    char t[200]; snprintf(t, sizeof t, "<div class=card><table><tr><td>battery</td><td>%u%%</td></tr><tr><td>position</td><td>%.6f, %.6f</td></tr><tr><td>wi-fi</td><td>%u networks, %u ble</td></tr></table></div>",
-      g_sh->batt_pct, g_sh->lat_e7 / 1e7, g_sh->lon_e7 / 1e7, g_sh->n_wifi, g_sh->n_ble);
-    b += t;
-  }
-  b += "<h2>FILES</h2><div class=card>";
-  sd_lock();
+  String b = "<div class=dim>SignalOS " SS_FW_VERSION "</div>"; Settings st; if (g_sh) st = g_sh->settings;
+  b += "<h2>You</h2><form class=card method=post action=/me><label>Your name, as friends see it</label><input name=name maxlength=15 value=\"" + esc(st.name) + "\"><label>Your own place names, offered first when you save one</label><input name=a maxlength=15 value=\"" + esc(st.label[0]) + "\"><input name=b maxlength=15 value=\"" + esc(st.label[1]) + "\"><button>Save</button></form>";
+  b += "<h2>Friends</h2><form class=card method=post action=/friend>";
+  int n = 0; each_line(kept("names"), [&](const String& l, int) { int c = l.indexOf(','), d = l.indexOf(',', c + 1); if (c < 1 || d < 0) return; n++; b += "<label>" + esc(l.substring(0, c)) + "</label><input maxlength=15 name=f" + esc(l.substring(0, c)) + " value=\"" + esc(l.substring(d + 1)) + "\">"; });
+  b += "<label>Add one by the code on its About screen</label><input name=id maxlength=4 placeholder=7C21><input name=nm maxlength=15 placeholder=Name><button>Save</button></form>";
+  b += "<h2>Places</h2><form class=card method=post action=/place>"; n = 0;
+  each_line(kept("places"), [&](const String& l, int i) { int c = l.indexOf(','); if (c < 1) return; n++; b += "<input maxlength=15 name=p" + String(i) + " value=\"" + esc(l.substring(0, c)) + "\"><span class=dim>" + esc(l.substring(c + 1)) + "</span>"; });
+  b += n ? "<button>Save names</button></form>" : "<span class=dim>None saved yet.</span></form>";
+  b += "<h2>Add a Wi-Fi network</h2><form class=card method=post action=/wifi><input name=ssid placeholder='Network name' maxlength=32 required>"
+       "<input name=pass type=password placeholder='Password, empty if open' maxlength=63><button>Save</button></form>";
+  b += "<h2>Files on the card</h2><div class=card>";
+  sd_lock(); bool any = false;
   File root = SD.open("/");
-  if (root) { for (File f = root.openNextFile(); f; f = root.openNextFile()) { if (f.isDirectory()) continue; String n = f.name(); if (!n.startsWith("/")) n = "/" + n;
-      if (n == "/wifi.txt") continue; // never served: holds passwords
-      b += "<a href='/f?p=" + esc(n) + "'>" + esc(n) + "</a> <span class=dim>" + String((unsigned)f.size()) + " B</span><br>"; } }
-  else b += "<span class=dim>no microSD card</span>";
-  sd_unlock();
-  b += "</div><h2>ADD WI-FI NETWORK</h2><form class=card method=post action=/wifi><input name=ssid placeholder='network name' maxlength=32 required>"
-       "<input name=pass type=password placeholder='password (empty if open)' maxlength=63><button>Save</button></form>";
-  char st[512] = ""; if (g_sh) settings_to_text(g_sh->settings, st, sizeof st);
-  b += "<h2>SETTINGS</h2><form class=card method=post action=/settings><textarea name=t rows=12>" + esc(st) + "</textarea><button>Apply</button></form>";
-  b += "<h2>FIRMWARE</h2><form class=card method=post action=/update enctype=multipart/form-data><input type=file name=f accept='.bin' required>"
-       "<button>Upload and install</button><div class=dim>Installs to the spare slot; restart from the device.</div></form>";
+  if (root) { for (File f = root.openNextFile(); f; f = root.openNextFile()) { if (f.isDirectory()) continue; String q = f.name(); if (!q.startsWith("/")) q = "/" + q;
+      if (q == "/wifi.txt") continue; // never served: holds passwords
+      any = true; b += "<a href='/f?p=" + esc(q) + "'>" + esc(q.substring(1)) + "</a> <span class=dim>" + String((unsigned)((f.size() + 1023) / 1024)) + " KB</span><br>"; } }
+  sd_unlock(); if (!any) b += "<span class=dim>Nothing here, or no card.</span>";
+  b += "</div>";
+  char tx[640] = ""; settings_to_text(st, tx, sizeof tx);
+  b += "<h2>All settings</h2><form class=card method=post action=/settings><textarea name=t rows=12>" + esc(tx) + "</textarea><button>Apply</button></form>";
+  b += "<h2>Firmware from a file</h2><form class=card method=post action=/update enctype=multipart/form-data><input type=file name=f accept='.bin' required>"
+       "<button>Send and install</button><div class=dim>It goes into the spare slot. Restart from the device.</div></form>";
   send_page(b);
+}
+static void saved_page() { web->sendHeader("Location", "/"); web->send(303); }
+static void h_me() {
+  if (!g_sh || !g_bus) { web->send(503, "text/plain", "not ready"); return; }
+  Settings s = g_sh->settings; auto put = [&](char (&d)[16], const char* k) { snprintf(d, sizeof d, "%s", web->arg(k).c_str()); clean_name(d); }; put(s.name, "name"); put(s.label[0], "a"); put(s.label[1], "b");
+  Cmd c(CMD_SET_SETTINGS); c.settings = s; g_bus->cmds.push(c); delay(120); saved_page();
+}
+static void name_friend(const String& id, const String& nm) { char* e; unsigned long v = strtoul(id.c_str(), &e, 16); if (*e || !v || v > 0xFFFE || !nm.length() || !g_bus) return; Cmd c(CMD_NAME, (int32_t)(v | 0x10000)); snprintf(c.text, sizeof c.text, "%s", nm.c_str()); g_bus->cmds.push(c); delay(30); }
+static void h_friend() {
+  String was = kept("names"); each_line(was, [&](const String& l, int) { int c = l.indexOf(','), d = l.indexOf(',', c + 1); if (c < 1 || d < 0) return; String id = l.substring(0, c), k = "f" + id; if (web->hasArg(k) && web->arg(k) != l.substring(d + 1)) name_friend(id, web->arg(k)); }); // only what was changed
+  name_friend(web->arg("id"), web->arg("nm")); delay(100); saved_page();
+}
+static void h_place() {
+  String was = kept("places"); each_line(was, [&](const String& l, int i) { int c = l.indexOf(','); String k = "p" + String(i); if (c < 1 || !web->hasArg(k) || web->arg(k) == l.substring(0, c) || !web->arg(k).length() || !g_bus) return; Cmd m(CMD_WP_RENAME, i); snprintf(m.text, sizeof m.text, "%.15s", web->arg(k).c_str()); g_bus->cmds.push(m); delay(30); });
+  delay(100); saved_page();
 }
 static void h_file() {
   String p = web->arg("p");
@@ -120,7 +140,7 @@ static void h_wifi() {
   String s = web->arg("ssid"), p = web->arg("pass");
   if (!s.length() || s.length() > 32 || p.length() > 63 || s.indexOf('\t') >= 0 || s.indexOf('\n') >= 0 || p.indexOf('\n') >= 0) { web->send(400, "text/plain", "bad network"); return; }
   if (g_bus) { Cmd c(CMD_WIFI_ADD); snprintf(c.text, sizeof c.text, "%s\t%s", s.c_str(), p.c_str()); g_bus->cmds.push(c); }
-  send_page("<div class=card>Saved <b>" + esc(s) + "</b>. Turn on Wi-Fi in Settings to join.</div><a href=/>back</a>");
+  send_page("<div class=card>Saved <b>" + esc(s) + "</b>. Turn on Wi-Fi on the device to join.</div><a href=/>back</a>");
 }
 static void h_settings() {
   if (!g_sh || !g_bus) { web->send(503, "text/plain", "not ready"); return; }
@@ -145,7 +165,7 @@ static void web_start() {
   if (web) return;
   web = new WebServer(80);
   web->on("/", HTTP_GET, h_root); web->on("/f", HTTP_GET, h_file);
-  web->on("/wifi", HTTP_POST, h_wifi); web->on("/settings", HTTP_POST, h_settings);
+  web->on("/wifi", HTTP_POST, h_wifi); web->on("/me", HTTP_POST, h_me); web->on("/friend", HTTP_POST, h_friend); web->on("/place", HTTP_POST, h_place); web->on("/settings", HTTP_POST, h_settings);
   web->on("/update", HTTP_POST, h_update_done, h_update_data);
   web->onNotFound([] { web->sendHeader("Location", "/"); web->send(302); }); // captive-portal style
   web->begin();

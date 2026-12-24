@@ -126,8 +126,8 @@ static void test_mesh_unicast_not_delivered_to_others() {
 static void test_mesh_sos_priority() {
   mesh::Node a(1, 5); uint8_t raw[mesh::MAX_PACKET]; uint8_t prio = 0; mesh::Packet p;
   a.originate(mesh::TEXT, (const uint8_t*)"first", 5, 0);
-  mesh::Position pos{535268700, -1135292100, 80, 1}; uint8_t pb[10]; mesh::pack(pos, pb);
-  a.originate(mesh::SOS, pb, 10, 10);
+  mesh::Position pos{535268700, -1135292100, 80, mesh::FIX_LIVE, 0}; uint8_t pb[12]; mesh::pack(pos, pb);
+  a.originate(mesh::SOS, pb, 12, 10);
   size_t n = a.next_tx(20, raw, sizeof raw, &prio); TEST_ASSERT_TRUE(mesh::decode(raw, n, p));
   TEST_ASSERT_EQUAL(mesh::SOS, p.type); TEST_ASSERT_EQUAL(mesh::P_SOS, prio);
   mesh::Position q; TEST_ASSERT_TRUE(mesh::unpack(p.payload, p.len, q)); TEST_ASSERT_EQUAL(-1135292100, q.lon_e7);
@@ -135,8 +135,8 @@ static void test_mesh_sos_priority() {
 }
 static void test_mesh_queue_full() {
   mesh::Node a(1, 5); int ok = 0;
-  for (int i = 0; i < 12; i++) ok += a.originate(mesh::TEXT, (const uint8_t*)"q", 1, 0) != 0;
-  TEST_ASSERT_EQUAL(8, ok);
+  for (int i = 0; i < 20; i++) ok += a.originate(mesh::TEXT, (const uint8_t*)"q", 1, 0) != 0;
+  TEST_ASSERT_EQUAL(12, ok);
 }
 static void test_mesh_airtime_and_duty() {
   // SF9, 500 kHz, CR 4/5, 8 preamble, 30 bytes, explicit header, CRC on (Semtech AN1200.13):
@@ -251,7 +251,7 @@ struct Sys { mock::Rig rig; Bus bus; Services svc{bus, rig.hal};
   int count(const std::vector<Event>& v, EvType t) { int n = 0; for (auto& e : v) n += e.type == t; return n; } };
 
 static void test_svc_settings_text() {
-  Settings s; s.brightness = 35; s.metric = false; s.lora_channel = 5; char buf[256]; settings_to_text(s, buf, sizeof buf);
+  Settings s; s.brightness = 35; s.metric = false; s.lora_channel = 5; char buf[640]; settings_to_text(s, buf, sizeof buf);
   Settings o; settings_from_text(buf, o);
   TEST_ASSERT_EQUAL(35, o.brightness); TEST_ASSERT_FALSE(o.metric); TEST_ASSERT_EQUAL(5, o.lora_channel);
   settings_from_text("brightness=900\nlora_power=99\nbogus=1\n", o); TEST_ASSERT_EQUAL(100, o.brightness); TEST_ASSERT_EQUAL(22, o.lora_power);
@@ -282,15 +282,15 @@ static void test_svc_sweep_flow() {
 }
 static void test_svc_gnss_waypoint_storage() {
   Sys s; s.bus.cmds.push(Cmd(CMD_WP_SAVE)); s.run(500); auto ev = s.drain();
-  bool nofix = false; for (auto& e : ev) if (e.type == EV_TOAST && strstr(e.u.toast, "No GPS")) nofix = true;
+  bool nofix = false; for (auto& e : ev) if (e.type == EV_SAVED && e.u.saved.result == 1) nofix = true;
   TEST_ASSERT_TRUE(nofix);
   s.run(9000); TEST_ASSERT_EQUAL(1, s.svc.shared.fix);
   s.bus.cmds.push(Cmd(CMD_WP_SAVE)); s.run(200);
-  TEST_ASSERT_TRUE(s.rig.storage.files.count("/waypoints.csv")); TEST_ASSERT_NOT_NULL(strstr(s.rig.storage.files["/waypoints.csv"].c_str(), "WP 1,53.52"));
+  TEST_ASSERT_TRUE(s.rig.flash.data.count("places")); TEST_ASSERT_NOT_NULL(strstr(s.rig.flash.data["places"].c_str(), "Place 1,53.52"));
   Cmd c(CMD_SET_SETTINGS); c.settings = s.svc.shared.settings; c.settings.brightness = 20; c.settings.lora_channel = 3; s.bus.cmds.push(c); s.run(200);
   TEST_ASSERT_EQUAL(20, s.rig.backlight.pct); TEST_ASSERT_FLOAT_WITHIN(0.01f, 912.0f, s.rig.lora.cfg.freq_mhz);
-  TEST_ASSERT_NOT_NULL(strstr(s.rig.storage.files["/settings.txt"].c_str(), "brightness=20"));
-  Sys s2; s2.rig.storage.files = s.rig.storage.files; s2.run(200); // "reboot": state comes back from the card
+  TEST_ASSERT_NOT_NULL(strstr(s.rig.flash.data["settings"].c_str(), "brightness=20"));
+  Sys s2; s2.rig.flash.data = s.rig.flash.data; s2.run(200); // "reboot"
   TEST_ASSERT_EQUAL(20, s2.svc.shared.settings.brightness); ev = s2.drain(); TEST_ASSERT_EQUAL(1, s2.count(ev, EV_WP_ITEM));
 }
 static void test_svc_mesh_text_rx_tx() {
@@ -384,7 +384,7 @@ static void test_svc_net_join_time_weather_ota() {
     if (e.type == EV_NET && e.u.net.state == NET_ONLINE) { online = true; TEST_ASSERT_EQUAL_STRING("HackerspaceYEG", e.u.net.ssid); }
     if (e.type == EV_TIME && e.u.time.source == 2) time = true;
     if (e.type == EV_WEATHER && e.u.wx.online) wx = true;
-    if (e.type == EV_OTA && e.u.ota.state == OTA_AVAILABLE) { avail = true; TEST_ASSERT_EQUAL_STRING("1.2.0", e.u.ota.version); }
+    if (e.type == EV_OTA && e.u.ota.state == OTA_AVAILABLE) { avail = true; TEST_ASSERT_EQUAL_STRING("2.1.0", e.u.ota.version); }
   }
   TEST_ASSERT_TRUE(online); TEST_ASSERT_TRUE(time); TEST_ASSERT_TRUE(wx); TEST_ASSERT_TRUE(avail);
   s.svc.shared.sos = true; s.bus.cmds.push(Cmd(CMD_OTA, 1)); s.run(300);              // never install during SOS
@@ -404,6 +404,10 @@ static void test_svc_local_weather_and_tilt() {
   TEST_ASSERT_TRUE(tilt); TEST_ASSERT_FLOAT_WITHIN(0.05f, -1.15f, pitch);
 }
 
+#include "test_v2.h"
+#include "test_gfx.h"
+#include "test_ui.h"
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_proto_crc_known); RUN_TEST(test_proto_roundtrip); RUN_TEST(test_proto_bad_crc_and_resync);
@@ -419,5 +423,6 @@ int main(int, char**) {
   RUN_TEST(test_json_find_nested); RUN_TEST(test_weather_open_meteo); RUN_TEST(test_weather_wmo_and_local); RUN_TEST(test_weather_pressure_trend);
   RUN_TEST(test_ota_manifest_and_semver); RUN_TEST(test_clock_roundtrip); RUN_TEST(test_net_saved_networks);
   RUN_TEST(test_svc_net_join_time_weather_ota); RUN_TEST(test_svc_local_weather_and_tilt);
+  run_v2(); run_v2b(); RUN_TEST(test_svc_long_wifi_password_is_kept); run_gfx(); run_ui();
   return UNITY_END();
 }

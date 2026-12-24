@@ -1,10 +1,13 @@
-// CO5300 AMOLED over QSPI (ESP-IDF spi_master) and its LVGL display driver.
+// CO5300 AMOLED over QSPI (ESP-IDF spi_master) and the capacitive touch controller.
 #pragma once
 #include <stdint.h>
+#include "gfx.h"
 namespace dev {
-bool display_begin();            // panel init + LVGL display registration (call after lv_init)
+bool display_begin();
+ss::gfx::IDisplay& panel();      // where the renderer sends its pixels (UI task only)
 void display_brightness(uint8_t pct); // 0 = display off; safe from any task
-void display_poll();             // UI task: applies brightness changes between DMA flushes
-bool touch_begin();              // capacitive touch (FT3168 / CST816 class, I2C) as an LVGL pointer
+void display_poll();             // UI task: applies brightness changes between bands
 void display_sleep();
+bool touch_begin();
+bool touch_read(int& x, int& y); // true while a finger is down
 }

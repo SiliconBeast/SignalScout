@@ -60,7 +60,7 @@ Connect the flex and reboot.
 
 If the screen stays black:
 1. Confirm `DISP_RESET` (IO8) pulses low at boot and `LCD_SCK` (IO12) toggles.
-2. Confirm the panel controller. `firmware/include/board.h` assumes **CO5300, 410 x 502, column offset 22**. Check the TOQ206XVT-01 datasheet and adjust `SS_LCD_W`, `SS_LCD_H`, `SS_LCD_COL_OFFSET` and the init sequence in `src/device/display.cpp`.
+2. Confirm the panel controller. `firmware/include/board.h` assumes **CO5300, 368 x 448, column offset 16** (TOH204XVT-01CG). A wrong offset shifts the picture sideways or leaves a coloured strip at one edge; try 0, 16 and 56. Adjust `SS_LCD_W`, `SS_LCD_H`, `SS_LCD_COL_OFFSET` and the init sequence in `src/device/display.cpp`.
 3. Check the `DISP_IM0`/`DISP_IM1` straps select QSPI.
 
 If the picture is shifted sideways or shows a noisy strip at one edge, the column offset is wrong. If colours look wrong, remove the byte swap in `flush_cb`. If it works but glitches, lower `SS_LCD_SPI_HZ` to 20 MHz.

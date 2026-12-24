@@ -6,7 +6,7 @@ Nothing in this firmware has run on the boards yet. The host tests cover the log
 
 | # | Item | Where | Step |
 |---|---|---|---|
-| F1 | Panel controller is CO5300, 410 x 502, column offset 22, big-endian RGB565 | `board.h`, `display.cpp` | 4 |
+| F1 | Panel controller is CO5300, 368 x 448, column offset 16 (unconfirmed), big-endian RGB565 | `board.h`, `display.cpp` | 4 |
 | F2 | QSPI at 40 MHz is clean over the flex jumper | `SS_LCD_SPI_HZ` | 4 |
 | F3 | MAX-M10S comes up at 9600 baud and accepts the CFG-VALSET keys | `board.h`, `ubx.h` | 6 |
 | F4 | UBX-RXM-PMREQ puts the receiver in backup before deep sleep | `ubx.cpp` | 11 |
