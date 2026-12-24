@@ -68,7 +68,7 @@ struct Settings {
 
 // ---- connectivity / weather / updates
 enum NetState : uint8_t { NET_OFF = 0, NET_SCANNING, NET_CONNECTING, NET_ONLINE, NET_NO_NETWORK, NET_FAILED };
-struct NetStatus { uint8_t state; bool ap; uint8_t ap_clients; int8_t rssi; uint8_t known; char ssid[33]; char ip[16]; char ap_ssid[20]; char ap_pass[12]; };
+struct NetStatus { uint8_t state; bool ap; uint8_t ap_clients; int8_t rssi; uint8_t known; char ssid[33]; char ip[16]; char ap_ssid[20]; char ap_pass[12]; bool ap_failed; };
 
 struct WxDay { int8_t hi, lo; uint8_t cond, pop; };
 struct Weather {
@@ -80,7 +80,7 @@ struct Weather {
   char text[34];
 };
 
-enum OtaState : uint8_t { OTA_IDLE = 0, OTA_CHECKING, OTA_UP_TO_DATE, OTA_AVAILABLE, OTA_DOWNLOADING, OTA_VERIFYING, OTA_READY, OTA_ERROR, OTA_WENT_BACK };
+enum OtaState : uint8_t { OTA_IDLE = 0, OTA_CHECKING, OTA_UP_TO_DATE, OTA_AVAILABLE, OTA_DOWNLOADING, OTA_VERIFYING, OTA_READY, OTA_ERROR, OTA_WENT_BACK, OTA_UPDATED };
 struct OtaStatus { uint8_t state, progress; uint32_t size; char version[16]; char notes[60]; };
 
 // How a message of ours is doing.

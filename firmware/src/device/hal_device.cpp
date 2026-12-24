@@ -198,6 +198,7 @@ struct Storage : IStorage {
 // ---- small texts in the NVS partition --------------------------------------------------
 struct Flash : IFlash {
   Preferences p_; bool open_ = false; SemaphoreHandle_t m_ = nullptr;
+  bool wiped_ = false; void erase() override { if (!ready()) return; xSemaphoreTake(m_, portMAX_DELAY); p_.clear(); wiped_ = true; xSemaphoreGive(m_); }
   bool ready() { if (!m_) m_ = xSemaphoreCreateMutex(); if (!open_) open_ = p_.begin("signalscout", false); return open_; }
   int read(const char* key, char* buf, int max) override {
     if (!ready()) return -1;
@@ -207,13 +208,14 @@ struct Flash : IFlash {
   }
   bool write(const char* key, const char* data) override {
     if (!ready()) return false;
-    xSemaphoreTake(m_, portMAX_DELAY); bool ok = p_.putString(key, data) == strlen(data); xSemaphoreGive(m_); return ok;
+    xSemaphoreTake(m_, portMAX_DELAY); bool ok = !wiped_ && p_.putString(key, data) == strlen(data); xSemaphoreGive(m_); return ok;
   }
 };
 static Flash flash;
 
 struct System : ISystem {
   uint32_t random() override { return esp_random(); }
+  bool crashed() override { switch (esp_reset_reason()) { case ESP_RST_PANIC: case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: case ESP_RST_BROWNOUT: return true; default: return false; } }
   bool went_back() override { // the bootloader gave up on an update: say so once per failed version
     const esp_partition_t* bad = esp_ota_get_last_invalid_partition(); esp_app_desc_t d; if (!bad || esp_ota_get_partition_description(bad, &d) != ESP_OK) return false;
     char now[17], was[17] = {0}; for (int i = 0; i < 8; i++) sprintf(now + 2 * i, "%02x", d.app_elf_sha256[i]);

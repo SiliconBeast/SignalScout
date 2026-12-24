@@ -51,6 +51,7 @@ struct IFlash {
   virtual ~IFlash() {}
   virtual int read(const char* key, char* buf, int max) = 0; // bytes read, -1 if never written
   virtual bool write(const char* key, const char* data) = 0;
+  virtual void erase() = 0; // everything; nothing can be written after it until the restart
 };
 // Wi-Fi station / access point, HTTPS and OTA (ESP32-S3 radio; the scanner above stays passive).
 struct INet {
@@ -69,7 +70,7 @@ struct INet {
   virtual int ota_poll() = 0;                                      // 0..100 %, 101 = verified and armed, -1 = failed
   virtual void restart() = 0;
 };
-struct ISystem { virtual ~ISystem() {} virtual uint16_t node_id() = 0; virtual void deep_sleep() = 0; virtual uint32_t random() = 0; virtual bool went_back() = 0; }; // went_back: the last update did not start
+struct ISystem { virtual ~ISystem() {} virtual uint16_t node_id() = 0; virtual void deep_sleep() = 0; virtual uint32_t random() = 0; virtual bool went_back() = 0; virtual bool crashed() = 0; }; // went_back: the last update did not start; crashed: it restarted without being told to
 
 struct Hal {
   IButtons* buttons; ILed* led; IBacklight* backlight; IFuelGauge* gauge; ICharger* charger; IHaptics* haptics;

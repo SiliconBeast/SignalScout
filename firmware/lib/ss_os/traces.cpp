@@ -205,6 +205,31 @@ void joined(P& p) { const View& v = p.v; List& l = p.l; head(p, v.title, BT); tr
 void download(P& p) { const View& v = p.v; List& l = p.l; trace(l, IC_UPDATE, 254, 184, 150, 7, GL); trace(l, IC_UPDATE, 254, 184, 150, 7, MSH, v.level); squeeze(l, 16, 206, 338, 34, 24, v.big, WH, F_MONO, LEFT, 42); l.text(16, 256, 21, v.small, MSH, F_MONO, LEFT, 28); l.para(16, 292, 338, 19, v.body, DG, F_MONO, 26, 3); foot(p, MSH); }
 void flags3(P& p) { const View& v = p.v; List& l = p.l; head(p, v.title, WH); for (int i = 0; i < 3; i++) { float y = 154.f + i * 110; bool on = v.sel == i; uint32_t c = on ? channel(v.it[i].icon) : GL; trace(l, v.it[i].icon, 342, y, 62, on ? 7 : 5, c); squeeze(l, on ? 40 : 16, y - 76, 200, 28, 20, v.it[i].big, on ? c : WH, F_MONO, LEFT, 34); squeeze(l, 16, y - 36, 226, 18, 17, v.it[i].small, DG, F_MONO, LEFT, 24); if (on) { float a = y - 58, x = 48 + fminf(200, text_width(F_MONO, 28, v.it[i].big)); const float q[] = {26, a - 9, 17, a, 26, a + 9}, r[] = {x + 4, a - 9, x + 13, a, x + 4, a + 9}; l.line(q, 3, 5, c); l.line(r, 3, 5, c); } p.h.add(0, (int)y - 98, W, 110, i); } l.text(16, 400, 19, v.hint, DG, F_MONO, LEFT, 26); }
 
+// ---------------------------------------------------------------- start-up, choosing, SOS
+void boot(P& p) { // one line comes in, writes an S and leaves; switching off pulls it back
+  const View& v = p.v; List& l = p.l; float t = (float)v.age / 1100; if (v.layout == L_BYE) t = 1 - (float)v.age / 900; t = t < 0 ? 0 : t > 1 ? 1 : t; const float x = 118, y = 70, w = 132, h = 88;
+  const float q[] = {-10, y + 2 * h, x + w, y + 2 * h, x + w, y + h, x, y + h, x, y, 378, y}; l.line(q, 6, 11, WH, t); float z = fit_size(v.big, 336, 1, 38, 24, F_MONO); l.text(16, 306, z, v.big, WH, F_MONO, LEFT, 50); l.para(16, 366, 338, 19, v.small, DG, F_MONO, 27, 2);
+}
+void pick(P& p) {
+  const View& v = p.v; List& l = p.l; l.text(16, 8, 27, v.big, WH, F_MONO, LEFT, 36); l.para(16, 46, 340, 17, v.body, DG, F_MONO, 23, 2);
+  for (int i = 0; i < v.n; i++) { float y = 180.f + i * 84; bool on = v.sel == i; uint32_t c = on ? channel(v.it[i].icon) : GL; trace(l, v.it[i].icon, 350, y, 54, on ? 7 : 5, c, ease_out(((float)v.age - i * 90) / 500)); squeeze(l, 16, y - 66, 262, 25, 20, v.it[i].big, on ? c : WH, F_MONO, LEFT, 32); squeeze(l, 16, y - 33, 262, 18, 17, v.it[i].small, on ? WH : DG, F_MONO, LEFT, 24); p.h.add(0, (int)y - 74, W, 82, i); }
+}
+void faces(P& p) { const View& v = p.v; List& l = p.l; preview(p, 0x25282c, MSH, 6); squeeze(l, 16, 306, 336, 28, 20, NAME[v.pick], MSH, F_MONO, LEFT, 34); squeeze(l, 16, 344, 338, 18, 17, v.body[0] ? v.body : ABOUT[v.pick], DG, F_MONO, LEFT, 24); foot(p, MSH, 0); }
+// SOS the way a radio sends it: three short, three long, three short
+void morse(List& l, float y, float up, float w, uint32_t c, float upto = 1) { Pen q; q.to(-8, y); float x = 22; for (int i = 0; i < 9; i++) { float on = i / 3 == 1 ? 32 : 14; q.to(x, y); q.to(x, y - up); q.to(x + on, y - up); q.to(x + on, y); x += on + (i % 3 == 2 ? 24 : 14); } q.to(W + 8, y); q.draw(l, w, c, upto); }
+void soshold(P& p) { const View& v = p.v; List& l = p.l; l.text(16, 10, 92, "SOS", v.level > .55f ? RED_ : WH, F_MONO, LEFT, 104); morse(l, 204, 66, 7, 0x3a1a18); morse(l, 204, 66, 8, 0xf04a3a, v.level); l.para(16, 232, 340, 30, v.big, WH, F_MONO, 40, 3); l.text(16, 404, 20, v.small, DG, F_MONO, LEFT, 28); }
+void sos(P& p) {
+  const View& v = p.v; List& l = p.l; l.rect(0, 0, W, H, 0x2b0508); l.rect(0, 0, W, 148, 0xc8101d); l.text(16, 4, 54, "SOS", 0xffffff, F_MONO, LEFT, 64); float t = (float)((v.age + 2000) % 2500) / 1800; morse(l, 134, 52, 7, 0xe8737a); morse(l, 134, 52, 7, 0xffffff, t > 1 ? 1 : t);
+  float z = fit_size(v.big, 338, v.pick ? 2 : 3, 33, 22, F_MONO), lh = roundf(z * 1.24f); int n = l.para(16, 160, 340, z, v.big, 0xffffff, F_MONO, lh, 3); float y = 168 + n * lh, end = v.small[0] ? 350 : 380; float b = fit_size(v.body, 334, (int)((end - y) / 25), 21, 17, F_MONO); l.para(16, y, 340, b, v.body, 0xf3c4c4, F_MONO, roundf(b * 1.36f), (int)((end - y) / (b * 1.36f))); squeeze(l, 16, 354, 340, 18, 17, v.small, 0xffffff, F_MONO, LEFT, 26);
+  l.rect(0, 388, W, 60, 0x120204); squeeze(l, 16, 402, 230, 20, 17, v.hint, 0xffffff, F_MONO, LEFT, 30); l.text(352, 403, 17, v.right, 0xf3c4c4, F_MONO, RIGHT, 28);
+}
+void sosover(P& p) { const View& v = p.v; List& l = p.l; trace(l, SIL_PERSON, 340, 170, 128, 8, GO_, ease_out((float)v.age / 600)); l.text(16, 14, 46, "SOS", DG, F_MONO, LEFT, 56); squeeze(l, 16, 72, 208, 38, 24, v.big, GO_, F_MONO, LEFT, 48); l.para(16, 192, 338, 24, v.body, WH, F_MONO, 34, 4); foot(p, GO_, 0); }
+void sosfriend(P& p) {
+  const View& v = p.v; List& l = p.l; const uint32_t R = 0xff6a5c; l.rect(0, 0, W, H, 0x2b0508); int top = v.n > 1 ? 296 : 372; float z = fit_size(v.big, 338, 2, 36, 24, F_MONO); l.rect(0, 0, W, 104, 0xc8101d); l.para(16, 8 + (wraps(v.big, 338, z, F_MONO) > 1 ? 0 : 22), 340, z, v.big, 0xffffff, F_MONO, 44, 2);
+  if (v.aimed) needle(l, 296, 262, 112, v.deg, 9, 0xffffff); else if (top > 300) trace(l, SIL_PERSON, 344, 340, 110, 8, R); float w = v.aimed ? 214 : 338; squeeze(l, 16, 116, w, 46, 24, v.num, 0xffffff, F_MONO, LEFT, 56); l.para(16, 178, w, 18, v.small, 0xf3c4c4, F_MONO, 25, 2); squeeze(l, 16, 266, 338, 18, 17, v.hint, 0xf3c4c4, F_MONO, LEFT, 24);
+  if (v.body[0]) { l.rect(0, 372, W, 76, 0x120204); l.text(16, 392, 24, v.body, 0xffffff, F_MONO, LEFT, 36); } for (int i = 0; i < v.n && i < 2; i++) { int y = v.n == 1 || i ? 376 : 300; key(p, i, 0, y, W, 72, 24, R); p.h.add(0, y - 2, W, 76, i); }
+}
+
 void banner(P& p) {
   const View& v = p.v; List& l = p.l; p.h.n = 0; l.shade(0, 118, W, H - 118, 100); l.shift(0, -124 * (1 - ease_out(v.ban.slide))); l.rect(0, 0, W, 118, 0); uint32_t c = channel(v.ban.icon); uint8_t k = v.ban.icon == IC_MESH && v.ban.tone == AMBER ? (uint8_t)SIL_PERSON : silhouette(v.ban.icon, ""); trace(l, k, 350, 108, 72, 7, c, ease_out(v.ban.slide));
   float w = 336 - Pen::wide(k, 72) - 12; squeeze(l, 16, 8, w, 27, 19, v.ban.big, c, F_MONO, LEFT, 36); l.para(16, 46, w, 19, v.ban.small, WH, F_MONO, 26, 2); l.shift(0, 0); p.h.add(0, 124, W, H - 124, HIT_LEAVE); p.h.add(0, 0, W, 118, HIT_BANNER);
@@ -215,7 +240,8 @@ void draw_traces(P& p) {
   switch (p.v.layout) {
     case L_HOME: home(p); break; case L_DIM: dim(p); return; case L_SAY: say(p); break; case L_STACK: stack(p); break; case L_TILES: tiles(p); break; case L_QUICK: quick(p); break; case L_AIR: air(p); break; case L_ONE: one(p); break; case L_CHAN: chan(p); break; case L_BARS: bars(p); break;
     case L_SWEEP: sweep(p); break; case L_FIND: find(p); break; case L_ROWS: rows(p); break; case L_CARD: card(p); break; case L_WHERE: where(p); break; case L_NAMES: names(p); break; case L_GO: going(p); break; case L_THERE: there(p); break; case L_CHAT: chat(p); break; case L_REPLY: reply(p); break; case L_ALERT: alert(p); break;
-    case L_SKY: sky(p); break; case L_SKYOFF: skyoff(p); break; case L_LEVEL: level(p); break; case L_TORCH: torch(p); break; case L_QR: qr(p); break; case L_JOINED: joined(p); break; case L_DOWNLOAD: download(p); break; case L_FLAGS: flags3(p); break; default: break;
+    case L_SKY: sky(p); break; case L_SKYOFF: skyoff(p); break; case L_LEVEL: level(p); break; case L_TORCH: torch(p); break; case L_QR: qr(p); break; case L_JOINED: joined(p); break; case L_DOWNLOAD: download(p); break; case L_FLAGS: flags3(p); break;
+    case L_BOOT: case L_BYE: boot(p); break; case L_PICK: pick(p); break; case L_FACES: faces(p); break; case L_SOSHOLD: soshold(p); break; case L_SOS: sos(p); break; case L_SOSOVER: sosover(p); break; case L_SOSFRIEND: sosfriend(p); break; default: break;
   }
   if (p.v.ban.on) banner(p);
 }

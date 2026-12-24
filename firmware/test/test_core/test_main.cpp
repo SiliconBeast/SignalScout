@@ -408,6 +408,7 @@ static void test_svc_local_weather_and_tilt() {
 #include "test_gfx.h"
 #include "test_ui.h"
 #include "test_faces.h"
+#include "test_os.h"
 
 int main(int, char**) {
   UNITY_BEGIN();
@@ -424,6 +425,6 @@ int main(int, char**) {
   RUN_TEST(test_json_find_nested); RUN_TEST(test_weather_open_meteo); RUN_TEST(test_weather_wmo_and_local); RUN_TEST(test_weather_pressure_trend);
   RUN_TEST(test_ota_manifest_and_semver); RUN_TEST(test_clock_roundtrip); RUN_TEST(test_net_saved_networks);
   RUN_TEST(test_svc_net_join_time_weather_ota); RUN_TEST(test_svc_local_weather_and_tilt);
-  run_v2(); run_v2b(); RUN_TEST(test_svc_long_wifi_password_is_kept); run_gfx(); run_ui(); run_faces();
+  run_v2(); run_v2b(); RUN_TEST(test_svc_long_wifi_password_is_kept); run_gfx(); run_ui(); run_faces(); run_os();
   return UNITY_END();
 }

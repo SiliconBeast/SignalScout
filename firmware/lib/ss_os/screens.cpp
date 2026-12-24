@@ -24,7 +24,7 @@ int tool_of(uint8_t p) {
     case P_WHERE: case P_NAME: case P_PLACES: case P_PLACE: case P_NOSAVE: case P_GO: case P_THERE: return T_GO;
     case P_MESH: case P_PEOPLE: case P_PERSON: case P_REPLY: case P_SENT: case P_ASKED: case P_ALERT: return T_MESH;
     case P_SKY: return T_SKY; case P_ASK: return T_ASK; case P_LEVEL: return T_LEVEL; case P_TORCH: return T_TORCH; case P_SHARE: return T_SHARE; case P_UPDATE: return T_UPDATE;
-    case P_SETUP: case P_SCREEN: case P_WIFI: case P_RADIO: case P_UNITS: case P_CARD: case P_ABOUT: case P_FACE: case P_WHEN: case P_FLAGS: return T_SETUP;
+    case P_SETUP: case P_SCREEN: case P_WIFI: case P_RADIO: case P_UNITS: case P_CARD: case P_ABOUT: case P_FACE: case P_WHEN: case P_FLAGS: case P_NETS: return T_SETUP;
     default: return -1;
   }
 }
@@ -41,7 +41,7 @@ static bool where_text(const Vm& v, const Friend& f, char* b, size_t n, bool ago
   if (!v.have_pos) { snprintf(b, n, "Place known, %s", t); return true; }
   snprintf(b, n, "%s %s%s%s", fmt_dist(v, v.dist_to(f.lat, f.lon), d, sizeof d), wind_word(v.bearing_to(f.lat, f.lon)), ago ? ", " : "", t); return true;
 }
-static const char* net_name(const WifiAp& a) { return a.ssid[0] ? a.ssid : "Hidden network"; }
+static const char* net_name(const WifiAp& a) { return a.ssid[0] ? a.ssid : "Hidden"; }
 static const char* ble_name(const BleDev& d) { return d.name[0] ? d.name : "Unnamed"; }
 
 // ---------------------------------------------------------------- Home
@@ -79,7 +79,7 @@ static void flag(const Ctx& c, View& o, uint8_t f) {
     case FL_TORCH: { Item& i = o.add("Torch", OPEN(P_TORCH)); i.icon = IC_TORCH; put(i.small, "%s", "One press light"); put(i.val, "%s", "Torch"); return; }
     case FL_ASK: { Item& i = o.add("Ask", OPEN(P_ASK)); i.icon = IC_ASK; put(i.small, "%s", "Your questions"); put(i.val, "%s", "Ask"); return; }
     default: {
-      Item& i = o.add(v.s.logging ? "Logging" : "Log is off", OPEN(P_CARD)); i.icon = IC_SHARE; if (!v.card) put(i.small, "%s", "No card"); else if (v.s.logging) { int n = v.logged[0] + v.logged[1] + v.logged[2]; put(i.small, "%d line%s since start", n, n == 1 ? "" : "s"); } else put(i.small, "%s", "Turn it on in Setup"); put(i.val, "%s", i.big); return; }
+      Item& i = o.add(v.s.logging ? "Logging" : "Log is off", OPEN(P_CARD)); i.icon = IC_SHARE; if (!v.card) put(i.small, "%s", "No card"); else if (v.s.logging && v.card_stuck) put(i.small, "%s", "The card takes no more"); else if (v.s.logging) { int n = v.logged[0] + v.logged[1] + v.logged[2]; put(i.small, "%d line%s since start", n, n == 1 ? "" : "s"); } else put(i.small, "%s", "Turn it on in Setup"); put(i.val, "%s", i.big); return; }
   }
 }
 // What needs you comes first, what is running comes last, your own flags fill the rest.
@@ -188,7 +188,7 @@ static void place(const Ctx& c, int32_t k, View& o) {
   const Vm& v = c.v; if (k < 0 || k >= v.n_wp) { places(c, o); return; }
   const Waypoint& w = v.wp[k]; o.layout = L_CARD; o.head(IC_GO, w.name); char d[16];
   if (v.have_pos) { float g = v.bearing_to(w.lat, w.lon); put(o.big, "%s", fmt_dist(v, v.dist_to(w.lat, w.lon), d, sizeof d)); char u[16]; snprintf(u, sizeof u, "%s", wind_word(g)); put(o.small, "%s, %.0f\u00b0", first_upper(u), (double)g); o.aimed = true; o.deg = g; } else { put(o.big, "%.4f", w.lat); put(o.small, "%.4f, waiting for GPS", w.lon); }
-  o.add("Take me there", A_GO_PLACE, k); o.add("Change the name", OPEN(P_NAME, k)); o.add("Show places on Home", A_FLAG, FL_PLACES); o.add("Delete", A_DELETE, k);
+  o.add("Take me there", A_GO_PLACE, k); o.add("Change the name", OPEN(P_NAME, k)); o.add("Show places on Home", A_FLAG, FL_PLACES); o.add("Delete", OPEN(P_SURE, sure_arg(SURE_DELETE, k)));
 }
 static void name_page(const Ctx& c, int32_t k, View& o) {
   const Vm& v = c.v; o.layout = L_NAMES; bool fresh = k < 0; if (fresh) k = v.saved_index; char m[16], t[48];
@@ -203,14 +203,14 @@ static void go_page(const Ctx& c, View& o) {
   o.layout = L_GO; const char* unit = ""; put(o.title, "%s", v.go.name);
   if (v.have_pos) { split_dist(v, v.go_dist(), o.num, sizeof o.num, unit); float g = v.bearing_to(v.go.lat, v.go.lon); put(o.right, "%s %.0f\u00b0", geo::cardinal(g), (double)g); o.aimed = v.gps() && v.moving(); o.deg = o.aimed ? (float)geo::relative_bearing(g, v.heading) : g; } else put(o.num, "%s", "--");
   put(o.extra[0], "%s", unit); o.ok = v.gps(); char t[24];
-  if (!o.ok) { put(o.big, "%s", "GPS lost"); if (v.t_fix) put(o.small, "Last seen %s", fmt_clock(v, v.t_fix, t, sizeof t)); else put(o.small, "%s", "Waiting for it"); put(o.hint, "%s", "Go under open sky"); }
+  if (!o.ok) { put(o.big, "%s", "GPS lost"); if (v.t_fix) put(o.small, "Since %s", fmt_clock(v, v.t_fix, t, sizeof t)); else put(o.small, "%s", "Waiting for it"); put(o.hint, "%s", "Go under open sky"); }
   else if (!o.aimed) { put(o.big, "%s", "Start walking"); put(o.small, "%s", "Then it aims"); put(o.hint, "%s", "North up"); }
   else { put(o.big, "%s", unit); int m = (int)lroundf(v.go_dist() / 1.3f / 60); if (m < 1) put(o.small, "%s", "Nearly there"); else if (m < 90) put(o.small, "%d min on foot", m); else put(o.small, "%d h on foot", (m + 30) / 60); }
   o.add("Stop", A_GO_STOP);
 }
 static void there(const Ctx& c, View& o) {
   const Vm& v = c.v; o.layout = L_THERE; o.back = 0; char d[16]; put(o.big, "You're at %s", c.there); int m = (int)((c.there_took + 30000) / 60000); put(o.body, "Within %s. Took %d minute%s.", fmt_dist(v, c.there_m, d, sizeof d), m < 1 ? 1 : m, m <= 1 ? "" : "s"); o.add("Done", A_HOME);
-  int k = -1; for (int i = 0; i < v.n_wp; i++) if (!strcmp(v.wp[i].name, c.there)) k = i; if (k >= 0) o.add("Delete this place", A_DELETE, k);
+  int k = -1; for (int i = 0; i < v.n_wp; i++) if (!strcmp(v.wp[i].name, c.there)) k = i; if (k >= 0) o.add("Delete this place", OPEN(P_SURE, sure_arg(SURE_DELETE, k)));
 }
 
 // ---------------------------------------------------------------- Mesh
@@ -290,6 +290,7 @@ static void level(const Ctx& c, View& o) {
 static void torch(const Ctx& c, View& o) { o.layout = L_TORCH; o.back = 0; put(o.big, "%d%%", c.torch); o.ok = c.torch_red; put(o.small, "%s", "Up or down to dim"); o.level = c.torch / 100.0f; o.add(c.torch_red ? "White light" : "Red light", A_TORCH_RED); o.add("Off", A_BACK); }
 static void share(const Ctx& c, View& o) {
   const Vm& v = c.v; const NetStatus& n = v.wifi;
+  if (!n.ap && n.ap_failed) { say(o, IC_SHARE, "Share", SWALLOW, "It did not start", "The device could not open its own Wi-Fi. Wait a moment and try again.", "Try again", A_HOTSPOT, 1, "Back"); return; }
   if (!n.ap) { say(o, IC_SHARE, "Share", SQUARE, "Open it on your phone", "Makes a small Wi-Fi of its own. Get your logs, add networks, name places and friends.", "Start", A_HOTSPOT, 1, "Back"); return; }
   if (n.ap_clients && !c.share_code) { o.layout = L_JOINED; o.head(IC_SHARE, "Share"); put(o.big, "%d phone%s joined. Open", n.ap_clients, n.ap_clients == 1 ? "" : "s"); put(o.extra[0], "%s", n.ap_ssid); put(o.extra[1], "%s", n.ap_pass); o.foot("Stop", A_HOTSPOT, 0); o.foot("Show code", A_HOTSPOT, 2); return; }
   o.layout = L_QR; o.back = 0; put(o.body, "WIFI:T:WPA;S:%s;P:%s;;", n.ap_ssid, n.ap_pass); put(o.extra[0], "%s", n.ap_ssid); put(o.extra[1], "%s", n.ap_pass); o.foot("Stop sharing", A_HOTSPOT, 0);
@@ -297,11 +298,13 @@ static void share(const Ctx& c, View& o) {
 static void update(const Ctx& c, View& o) {
   const Vm& v = c.v; const OtaStatus& u = v.ota; char b[160]; bool on = v.wifi.state == NET_ONLINE; char big[56];
   switch (u.state) {
-    case OTA_AVAILABLE: snprintf(big, sizeof big, "SignalOS %s", u.version); snprintf(b, sizeof b, "%.58s. %.1f MB. You can keep using it.", u.notes, u.size / 1048576.0); say(o, IC_UPDATE, "Updates", SWALLOW, big, b, "Download", A_OTA, 1, "Later"); return;
+    case OTA_AVAILABLE: if (v.have_power && v.power.gauge_ok && v.power.pct < 15 && !v.power.usb) { snprintf(b, sizeof b, "SignalOS %s is there, but an update needs 15%% battery or a cable.", u.version); say(o, IC_UPDATE, "Updates", SQUARE, "Charge it first", b, "OK", A_BACK, 0); return; }
+      snprintf(big, sizeof big, "SignalOS %s", u.version); snprintf(b, sizeof b, "%.58s. %.1f MB. You can keep using it.", u.notes, u.size / 1048576.0); say(o, IC_UPDATE, "Updates", SWALLOW, big, b, "Download", A_OTA, 1, "Later"); return;
     case OTA_DOWNLOADING: case OTA_VERIFYING: o.layout = L_DOWNLOAD; o.back = 0; o.level = u.progress / 100.0f; put(o.big, "SignalOS %s", u.version); if (u.state == OTA_VERIFYING) put(o.small, "%s", "Checking the file"); else put(o.small, "%d%% of %.1f MB", u.progress, u.size / 1048576.0); put(o.body, "%s", "SOS still works while it installs"); o.foot("Use it meanwhile", A_HOME); return;
     case OTA_READY: if (v.sos) { say(o, IC_UPDATE, "Updates", SQUARE, "Ready, but not now", "It waits until your SOS is over.", "Back", A_BACK, 0); return; } say(o, IC_UPDATE, "Updates", SWALLOW, "Ready. Restart?", "Takes about 10 seconds. SOS and messages are off until it is back.", "Restart now", A_OTA, 2, "Later", A_HOME); return;
     case OTA_CHECKING: say(o, IC_UPDATE, "Updates", SQUARE, "Looking", "Asking for the newest version.", "Back", A_BACK, 0); o.blink = true; return;
     case OTA_WENT_BACK: snprintf(big, sizeof big, "Went back to %s", SS_FW_VERSION); say(o, IC_UPDATE, "Updates", SWALLOW, big, "The new version did not start properly, so it put this one back. Nothing was lost.", "OK", A_HOME, 0, "Look again", A_OTA, 0); return;
+    case OTA_UPDATED: snprintf(big, sizeof big, "SignalOS %s is on", SS_FW_VERSION); say(o, IC_UPDATE, "Updates", SQUARE, big, "The update worked. Places, friends and settings are as you left them.", "OK", A_HOME, 0); return;
     case OTA_ERROR: if (on || c.tried_update) { say(o, IC_UPDATE, "Updates", SWALLOW, on ? "It did not work" : "Could not look", on ? "The download server did not answer properly. Nothing was changed." : "No Wi-Fi right now. You can also send the file from your phone, in Share.", "Try again", A_OTA, 0, "Open Share", OPEN(P_SHARE)); return; } break;
     case OTA_UP_TO_DATE: snprintf(b, sizeof b, "SignalOS %s. It looks once a day when there is Wi-Fi.", SS_FW_VERSION); say(o, IC_UPDATE, "Updates", SQUARE, "You have the newest", b, "Look now", A_OTA, 0, "Back"); return;
     default: break;
@@ -325,13 +328,13 @@ static void setup(const Ctx& c, uint8_t page, View& o) {
     case P_WIFI: { o.head(IC_AIR, "Wi-Fi"); const NetStatus& w = v.wifi;
       if (s.wifi && (w.state == NET_NO_NETWORK || w.state == NET_FAILED)) { say(o, IC_AIR, "Wi-Fi", SQUARE, w.known ? "No known network here" : "No networks saved", w.known ? "Looking again in 2 minutes. Time comes from GPS until then." : "Add one from your phone, in Share.", "Add a network", OPEN(P_SHARE), "Turn Wi-Fi off", A_STEP, S_WIFI); return; }
       row(o, "Wi-Fi", onoff(s.wifi), A_STEP, S_WIFI); if (s.wifi) row(o, "Joined", w.state == NET_ONLINE ? w.ssid : "Looking"); if (w.state == NET_ONLINE) { snprintf(b, sizeof b, "%d, %s", w.rssi, strength(w.rssi)); for (char* p = b; *p; p++) if (*p >= 'A' && *p <= 'Z') *p = (char)(*p + 32); row(o, "Strength", b); }
-      snprintf(b, sizeof b, "%d", w.known); row(o, "Known networks", b, OPEN(P_SHARE)); row(o, "Look for updates", s.auto_update ? "Daily" : "Never", A_STEP, S_AUTOUP); put(o.body, "%s", "Used for time, weather and updates. Add networks from your phone, in Share."); return; }
+      snprintf(b, sizeof b, "%d", w.known); row(o, "Known networks", b, OPEN(P_NETS)); row(o, "Look for updates", s.auto_update ? "Daily" : "Never", A_STEP, S_AUTOUP); put(o.body, "%s", "Used for time, weather and updates. Add networks from your phone, in Share."); return; }
     case P_RADIO: o.head(IC_MESH, "Radio and GPS"); row(o, "Mesh", onoff(s.mesh), A_STEP, S_MESH); row(o, "Channel", freq_of(s.lora_channel, b, sizeof b), A_STEP, S_CHANNEL); row(o, "Reach", s.lora_power >= 22 ? "Farthest" : s.lora_power >= 17 ? "Far" : "Near", A_STEP, S_REACH); row(o, "GPS", s.gnss_psm ? "Saver" : "Always", A_STEP, S_GPS);
       { char r[40]; snprintf(r, sizeof r, "%u sent, %u heard, %u%% left", v.lora.tx_count, v.lora.rx_count, v.lora.budget_pct); Item& i = row(o, "Radio use", ""); put(i.small, "%s", r); } put(o.body, "%s", "Friends must be on the same channel. \u201cLeft\u201d is the sending time the radio may still use."); return;
     case P_UNITS: o.head(IC_SETUP, "Units and time"); row(o, "Units", s.metric ? "Metric" : "Imperial", A_STEP, S_UNITS); zone_text(s.tz_min, b, sizeof b); row(o, "Time zone", b, A_STEP, S_ZONE); row(o, "Time from", !v.have_time() ? "Not yet" : v.time_from == 1 ? "GPS" : "Wi-Fi"); put(o.body, "%s", "With Wi-Fi, the time zone sets itself."); return;
     case P_CARD: if (!v.card) { say(o, IC_SHARE, "Card", SQUARE, "No card", "Put a microSD card in to log sweeps, your route and messages. Places and settings are kept in the device.", "Back", A_BACK, 0); return; }
-      o.head(IC_SHARE, "Card"); row(o, "Logging", onoff(s.logging), A_STEP, S_LOG); snprintf(b, sizeof b, "%d lines", v.logged[0]); row(o, "Sweeps", b); snprintf(b, sizeof b, "%d points", v.logged[1]); row(o, "Route", b); snprintf(b, sizeof b, "%d", v.logged[2]); row(o, "Messages", b); row(o, "Get the files", "", OPEN(P_SHARE)); put(o.body, "%s", "Counted since it was switched on. Places and settings are kept in the device."); return;
-    case P_ABOUT: { o.head(IC_SETUP, "About"); row(o, "SignalOS", SS_FW_VERSION, OPEN(P_UPDATE)); snprintf(b, sizeof b, "%04X", v.lora.node_id); row(o, "This device", b); row(o, "Friends see", s.name[0] ? s.name : b, OPEN(P_SHARE)); int bad = 0; for (int i = 0; i < 16; i++) bad += (v.faults & ~(uint32_t)F_SD) >> i & 1; if (bad) snprintf(b, sizeof b, "%d not answering", bad); else snprintf(b, sizeof b, "All answering"); row(o, "Parts", b, bad ? A_OPEN : A_NONE, open_arg(P_FAULT)); row(o, "Turn off", "", OPEN(P_OFF)); put(o.body, "%s", "Hold B while switching on to go back to the version before this one."); return; }
+      o.head(IC_SHARE, "Card"); row(o, "Logging", onoff(s.logging), A_STEP, S_LOG); snprintf(b, sizeof b, "%d lines", v.logged[0]); row(o, "Sweeps", b); snprintf(b, sizeof b, "%d points", v.logged[1]); row(o, "Route", b); snprintf(b, sizeof b, "%d", v.logged[2]); row(o, "Messages", b); row(o, "Get the files", "", OPEN(P_SHARE)); put(o.body, "%s", v.card_stuck ? "The card takes no more. Empty it or put in another one." : "Counted since it was switched on. Places and settings are kept in the device."); return;
+    case P_ABOUT: { o.head(IC_SETUP, "About"); row(o, "SignalOS", SS_FW_VERSION, OPEN(P_UPDATE)); snprintf(b, sizeof b, "%04X", v.lora.node_id); row(o, "This device", b); row(o, "Friends see", s.name[0] ? s.name : b, OPEN(P_SHARE)); int bad = 0; for (int i = 0; i < 16; i++) bad += (v.faults & ~(uint32_t)F_SD) >> i & 1; if (bad) snprintf(b, sizeof b, "%d not answering", bad); else snprintf(b, sizeof b, "All answering"); row(o, "Parts", b, bad ? A_OPEN : A_NONE, open_arg(P_FAULT)); row(o, "Turn off", "", OPEN(P_OFF)); row(o, "Erase everything", "", OPEN(P_SURE, sure_arg(SURE_ERASE))); put(o.body, "%s", "Hold B while switching on to go back one version."); return; }
     default: return;
   }
 }
@@ -382,11 +385,19 @@ void build(uint8_t page, int32_t arg, const Ctx& c, View& o) {
     case P_LOW: { char t[24]; int p = (int)lroundf(v.power.pct); snprintf(b, sizeof b, "%d%% left", p); char q[150]; fmt_left(v.power.minutes, t, sizeof t); snprintf(q, sizeof q, "%s%sSaving power dims the screen and checks GPS less often.", t[0] ? t : "", t[0] ? ". " : ""); if (v.s.saver) say(o, IC_POWER, "Battery", SWALLOW, b, "Already saving power. Plug it in when you can.", "OK", A_HOME, 0); else say(o, IC_POWER, "Battery", SWALLOW, b, q, "Save power", A_SAVER, 0, "Carry on", A_HOME); break; }
     case P_DYING: snprintf(b, sizeof b, "%d%% left. Plug in", (int)lroundf(v.power.pct)); say(o, IC_POWER, "Battery", SWALLOW, b, v.have_pos ? "Send your position now if you may need to be found." : "It switches itself off when empty.", v.have_pos ? "Send where I am" : "OK", v.have_pos ? A_SEND_POS : A_HOME, mesh::BROADCAST, v.have_pos ? "OK" : nullptr, A_HOME); o.tone = RED; break;
     case P_OFF: if (v.sos) say(o, IC_POWER, "Turn off", SWALLOW, "Not during SOS", "Stop the SOS first: hold the SOS button for 2 seconds.", "Back", A_BACK, 0); else say(o, IC_POWER, "Turn off", SWALLOW, "Turn off?", "GPS stops and friends cannot reach you. Any button turns it back on.", "Turn off", A_SLEEP, 0, "Stay on"); break;
-    case P_NOCARD: if (v.card) say(o, IC_SHARE, "Card", SQUARE, "The card is back", "Logging goes on.", "OK", A_HOME, 0); else say(o, IC_SHARE, "Card", SWALLOW, "No card", "Logging has stopped. Your places and settings are safe in the device.", "OK", A_HOME, 0, "Turn logging off", A_LOG_OFF); break;
+    case P_NOCARD: if (v.card && v.card_stuck) say(o, IC_SHARE, "Card", SWALLOW, "The card takes no more", "It is full or broken, so logging has stopped. Your places and settings are safe in the device.", "OK", A_HOME, 0, "Turn logging off", A_LOG_OFF); else if (v.card) say(o, IC_SHARE, "Card", SQUARE, "The card is back", "Logging goes on.", "OK", A_HOME, 0); else say(o, IC_SHARE, "Card", SWALLOW, "No card", "Logging has stopped. Your places and settings are safe in the device.", "OK", A_HOME, 0, "Turn logging off", A_LOG_OFF); break;
     case P_FAULT: { const char* n = part_name(v.faults, w); if (!n) { say(o, IC_SETUP, "Parts", SQUARE, "All parts answer", "Nothing to do.", "OK", A_BACK, 0); break; } char q[56], t[150]; snprintf(q, sizeof q, "%s is not answering", n); snprintf(t, sizeof t, "%s Switching off and on may fix it.", w); say(o, IC_SETUP, "Parts", SWALLOW, q, t, "OK", A_HOME, 0, "Turn off", OPEN(P_OFF)); break; }
-    case P_USE: { static const char* n[] = {"Every day", "Fixing Wi-Fi", "Outdoors", "Finding signals"}; static const char* d[] = {"Friends, weather, places", "Channels, Bluetooth, logging", "Places, weather, friends", "Sweep, new devices, Wi-Fi"}; o.layout = L_PICK; o.back = 0; put(o.big, "%s", "What is it for?"); put(o.body, "%s", "Picks your first three flags. Change them any time.");
-      for (int i = 0; i < USE_COUNT; i++) put(o.add(n[i], A_USE, i).small, "%s", d[i]);
+    case P_USE: { static const char* n[] = {"Every day", "Fixing Wi-Fi", "Outdoors", "Finding signals"}; static const char* d[] = {"Friends, weather, places", "Channels, Bluetooth, log", "Places, weather, friends", "Sweep, new devices, Wi-Fi"}; o.layout = L_PICK; o.back = 0; put(o.big, "%s", "What is it for?"); put(o.body, "%s", "Picks your first three flags. Change them any time.");
+      static const uint8_t ic[] = {IC_MESH, IC_AIR, IC_GO, IC_SWEEP}; for (int i = 0; i < USE_COUNT; i++) { Item& t = o.add(n[i], A_USE, i); put(t.small, "%s", d[i]); t.icon = ic[i]; }
       break; }
+    case P_SURE: { int k = arg >> 4; char q[56];
+      if ((arg & 15) == SURE_ERASE) { say(o, IC_SETUP, "Erase", SWALLOW, "Erase everything?", "Places, friends, networks and settings are gone for good. The card is not touched.", "Keep everything", A_BACK, 0, "Erase", A_ERASE); o.tone = RED; break; }
+      if ((arg & 15) == SURE_FORGET) { if (k >= v.n_nets) { build(P_NETS, 0, c, o); break; } snprintf(q, sizeof q, "%s", v.nets[k]); char t[150]; snprintf(t, sizeof t, "%s. To add it again you need the password.", q); say(o, IC_AIR, "Wi-Fi", SWALLOW, "Forget this network?", t, "Forget it", A_FORGET, k, "Keep it"); break; }
+      if (k >= v.n_wp) { places(c, o); break; } snprintf(q, sizeof q, "Delete %s?", v.wp[k].name); say(o, IC_GO, "Go", SWALLOW, q, "The place is gone for good. The others stay.", "Delete it", A_DELETE, k, "Keep it"); break; }
+    case P_NETS: if (!v.n_nets) { say(o, IC_AIR, "Wi-Fi", SQUARE, "No networks saved", "Add one from your phone, in Share.", "Add a network", OPEN(P_SHARE), "Back"); break; }
+      o.layout = L_STACK; snprintf(b, sizeof b, "%d of 4", v.n_nets); o.head(IC_AIR, "Known networks", b); for (int i = 0; i < v.n_nets; i++) { Item& t = o.add(v.nets[i], OPEN(P_SURE, sure_arg(SURE_FORGET, i))); t.icon = IC_AIR; put(t.small, "%s", v.wifi.state == NET_ONLINE && !strcmp(v.wifi.ssid, v.nets[i]) ? "Joined now" : "Open to forget it"); } o.foot("Add a network", OPEN(P_SHARE)); break;
+    case P_CRASHED: say(o, IC_SETUP, "SignalOS", SWALLOW, "It restarted by itself", "Something went wrong and it started again. Your places, friends and settings are safe.", "OK", A_HOME, 0, "Look for updates", OPEN(P_UPDATE)); break;
+    case P_BYE: { static const char* n[] = {"Turning off", "Restarting", "Battery is empty", "Erasing"}; static const char* d[] = {"Any button turns it back on", "Back in about 10 seconds", "Plug it in, then press any button", "It starts again like new"}; o.layout = L_BYE; o.back = 0; put(o.big, "%s", n[arg & 3]); put(o.small, "%s", d[arg & 3]); break; }
     default: setup(c, page, o); break;
   }
 }

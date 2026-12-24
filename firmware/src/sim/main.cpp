@@ -56,11 +56,13 @@ using Fn = std::function<void(Sim&)>;
 static void scene(const char* name, int expect, const Fn& before, const Fn& story) {
   if (only && !strstr(name, only)) return;
   auto s = std::make_unique<Sim>(); s->used(); s->pressure(); if (before) before(*s);
-  if (wear >= 0 && s->rig.flash.data.count("settings")) s->rig.flash.data["settings"] += "\nface=" + std::to_string(wear) + "\n";
+  if (wear >= 0 && !s->rig.flash.data.count("settings")) s->rig.flash.data["settings"] = "setup_done=0\n";
+  if (wear >= 0) s->rig.flash.data["settings"] += "\nface=" + std::to_string(wear) + "\n";
   s->step(9000); if (story) story(*s);
   s->ui.still = true; s->step(120); made++;
   if (expect >= 0 && s->ui.page() != expect) { fprintf(stderr, "%s: on page %d, expected %d\n", name, s->ui.page(), expect); bad++; }
   const gfx::List& l = s->ui.screen().shown(); auto fault = [&](const char* what, const char* t) { fprintf(stderr, "%s: %s %s\n", name, what, t); bad++; };
+  if (getenv("SS_CUT")) for (int i = 0; i < l.size(); i++) if (l.op(i).type == gfx::OP_TEXT && strstr(l.str(l.op(i)), "\u2026")) printf("%s: cut: %s\n", name, l.str(l.op(i))); // words that did not fit
   if (l.full()) fault("drawing list is full", "");
   for (int i = 0; i < l.size(); i++) { const gfx::Op& o = l.op(i); if (o.type != gfx::OP_TEXT) continue; float w = gfx::text_width(o.text.font, o.text.size, l.str(o)); if (o.text.size < 17 && s->ui.view.layout != L_FACES) fault("text under 17 px:", l.str(o)); if (o.text.x < 0 || o.text.x + w > gfx::W + 0.5f || o.text.base > gfx::H - 3) fault("text off the edge:", l.str(o)); }
   const View& o = s->ui.view; if (o.n && o.sel < o.n && o.it[o.sel].act != A_NONE && !s->ui.banner() && o.layout != L_DIM) { bool there = false; for (int i = 0; i < s->ui.hits().n; i++) there |= s->ui.hits().h[i].item == o.sel; if (!there) fault("the lit item is not on the screen:", o.it[o.sel].big); }
@@ -83,10 +85,10 @@ static int shots() {
   Fn none; auto uses = [](int u) { return [u](Sim& s) { char b[80]; snprintf(b, sizeof b, "use=%d\nflag0=%d\nflag1=%d\nflag2=%d\n", u, USE_FLAGS[u][0], USE_FLAGS[u][1], USE_FLAGS[u][2]); s.used(b); }; };
   // start-up
   scene("001_boot", -1, [](Sim& s) { s.rig.flash.data.clear(); }, nullptr);
-  { auto s = std::make_unique<Sim>(); s->used(); s->step(1100); s->ui.still = true; if (!only) { write_png(std::string(dir) + "/001_boot.png", s->panel.fb); } }
+  { auto s = std::make_unique<Sim>(); s->used(); if (wear >= 0) s->rig.flash.data["settings"] += "\nface=" + std::to_string(wear) + "\n"; s->step(1100); s->ui.still = true; if (!only) { write_png(std::string(dir) + "/001_boot.png", s->panel.fb); } }
   scene("002_first_use", P_USE, [](Sim& s) { s.rig.flash.data.clear(); }, nullptr);
   scene("0025_first_face", P_FACE, [](Sim& s) { s.rig.flash.data.clear(); }, [](Sim& s) { s.press(KEY_A); });
-  scene("003_home_new", P_HOME, [](Sim& s) { s.rig.flash.data.clear(); s.rig.gnss.silent = true; s.svc.house.plog = wx::PressureLog(); }, [](Sim& s) { s.press(KEY_A); for (int i = 0; i < wear; i++) s.press(KEY_RIGHT); s.press(KEY_A); });
+  scene("003_home_new", P_HOME, [](Sim& s) { s.rig.flash.data.clear(); s.rig.gnss.silent = true; s.svc.house.plog = wx::PressureLog(); }, [](Sim& s) { s.press(KEY_A); s.press(KEY_A); });
   // Home
   scene("010_home_everyday", P_HOME, none, [](Sim& s) { sams(s); online(s); calm(s); });
   scene("011_home_message", P_HOME, none, [](Sim& s) { sams(s); online(s); calm(s); s.text(0xB7C4, "Camp is at waypoint 2"); s.press(KEY_DOWN); s.press(KEY_A); s.press(KEY_DOWN); });
@@ -137,6 +139,7 @@ static int shots() {
   scene("075_place", P_PLACE, none, [](Sim& s) { open(s, P_PLACES); s.press(KEY_A); });
   scene("076_places_full", P_NOSAVE, [](Sim& s) { std::string t; for (int i = 1; i <= 16; i++) t += "Place " + std::to_string(i) + ",53.5" + std::to_string(200 + i * 13) + ",-113.53\n"; s.rig.flash.data["places"] = t; }, [](Sim& s) { open(s, P_QUICK); item(s, 9); });
   scene("077_save_no_gps", P_NOSAVE, [](Sim& s) { s.rig.gnss.silent = true; }, [](Sim& s) { open(s, P_PLACES); for (int i = 0; i < 5; i++) s.press(KEY_DOWN); s.press(KEY_A, 400); });
+  scene("0755_place_delete", P_SURE, none, [](Sim& s) { open(s, P_PLACES); s.press(KEY_A); for (int i = 0; i < 3; i++) s.press(KEY_DOWN); s.press(KEY_A); });
   scene("078_places_no_position", P_PLACES, [](Sim& s) { s.rig.gnss.silent = true; s.rig.flash.data.erase("last"); }, [](Sim& s) { open(s, P_PLACES); });
   scene("079_places_sixteen", P_PLACES, [](Sim& s) { std::string t; for (int i = 1; i <= 16; i++) t += "Place " + std::to_string(i) + ",53.5" + std::to_string(200 + i * 13) + ",-113.53\n"; s.rig.flash.data["places"] = t; }, [](Sim& s) { open(s, P_PLACES); for (int i = 0; i < 9; i++) s.press(KEY_DOWN); });
   // going
@@ -175,6 +178,7 @@ static int shots() {
   scene("120_share_off", P_SHARE, none, [](Sim& s) { open(s, P_SHARE); });
   scene("121_share_code", P_SHARE, none, [](Sim& s) { open(s, P_SHARE); s.press(KEY_A, 1000); });
   scene("122_share_joined", P_SHARE, none, [](Sim& s) { open(s, P_SHARE); s.press(KEY_A, 9000); });
+  scene("123_share_failed", P_SHARE, [](Sim& s) { s.rig.net.no_ap = true; }, [](Sim& s) { open(s, P_SHARE); s.press(KEY_A, 1000); });
   // updates
   scene("130_update_offline", P_UPDATE, none, [](Sim& s) { open(s, P_UPDATE); });
   scene("131_update_could_not", P_UPDATE, none, [](Sim& s) { open(s, P_UPDATE); s.press(KEY_A); });
@@ -183,10 +187,18 @@ static int shots() {
   scene("134_update_ready", P_UPDATE, none, [](Sim& s) { online(s); s.step(5000); open(s, P_UPDATE); s.press(KEY_A, 11000); });
   scene("135_update_went_back", P_UPDATE, [](Sim& s) { s.rig.sys.back = true; }, nullptr);
   scene("136_update_newest", P_UPDATE, none, [](Sim& s) { s.ui.open(P_UPDATE); Event e(EV_OTA, s.rig.clk.ms); e.u.ota.state = OTA_UP_TO_DATE; s.bus.events.push(e); s.step(100); });
+  scene("137_update_worked", P_UPDATE, [](Sim& s) { s.rig.flash.data["fw"] = "1.9.0"; }, nullptr);
+  scene("138_update_charge_first", P_UPDATE, none, [](Sim& s) { online(s); s.step(5000); s.rig.gauge.soc = 12; s.step(2500); s.press(KEY_SIDE); open(s, P_UPDATE); });
+  scene("139_restarting", P_BYE, none, [](Sim& s) { open(s, P_BYE, BYE_RESTART, 300); });
   // setup
   for (auto& q : std::vector<std::pair<const char*, int>>{{"140_setup", P_SETUP}, {"141_setup_screen", P_SCREEN}, {"142_setup_wifi_off", P_WIFI}, {"144_setup_radio", P_RADIO}, {"145_setup_units", P_UNITS}, {"146_setup_card", P_CARD}, {"147_setup_about", P_ABOUT}, {"148_setup_face", P_FACE}, {"1485_setup_by_itself", P_WHEN}}) scene(q.first, q.second, none, [q](Sim& s) { open(s, (uint8_t)q.second); if (q.second != P_SETUP) s.press(KEY_DOWN); });
   scene("143_setup_wifi", P_WIFI, none, [](Sim& s) { online(s); s.step(5000); open(s, P_WIFI); });
   scene("149_wifi_unknown", P_WIFI, [](Sim& s) { s.rig.net.offline = true; }, [](Sim& s) { set(s, [](Settings& q) { q.wifi = true; }); open(s, P_WIFI, 0, 16000); });
+  scene("1491_networks", P_NETS, none, [](Sim& s) { Cmd c(CMD_WIFI_ADD); snprintf(c.text, sizeof c.text, "Cabin at the lake\tpinecone88"); s.bus.cmds.push(c); online(s); s.step(9000); open(s, P_NETS); });
+  scene("1492_networks_none", P_NETS, [](Sim& s) { s.rig.flash.data["nets"] = ""; }, [](Sim& s) { open(s, P_NETS); });
+  scene("1493_network_forget", P_SURE, none, [](Sim& s) { open(s, P_NETS); s.press(KEY_A); });
+  scene("1494_erase", P_SURE, none, [](Sim& s) { open(s, P_ABOUT); for (int i = 0; i < 5; i++) s.press(KEY_DOWN); s.press(KEY_A); });
+  scene("1495_erasing", P_BYE, none, [](Sim& s) { open(s, P_BYE, BYE_ERASE, 300); });
   // power and parts
   scene("150_low", P_LOW, none, [](Sim& s) { s.rig.gauge.soc = 20; s.step(2500); });
   scene("151_dying", P_DYING, none, [](Sim& s) { s.rig.gauge.soc = 5; s.step(2500); });
@@ -195,6 +207,10 @@ static int shots() {
   scene("154_card_out", P_NOCARD, none, [](Sim& s) { set(s, [](Settings& q) { q.logging = true; }); s.step(500); s.rig.storage.present = false; s.step(3600); s.press(KEY_A); });
   scene("155_no_card", P_CARD, [](Sim& s) { s.rig.storage.present = false; }, [](Sim& s) { open(s, P_CARD); });
   scene("156_part_silent", P_FAULT, [](Sim& s) { s.rig.hal.faults = F_IMU; }, nullptr);
+  scene("1521_turning_off", P_BYE, none, [](Sim& s) { open(s, P_OFF); s.press(KEY_A, 300); });
+  scene("1522_battery_empty", P_BYE, none, [](Sim& s) { s.rig.gauge.soc = 0.4f; s.rig.gauge.volts = 3.2f; s.step(21500); });
+  scene("1541_card_full", P_NOCARD, none, [](Sim& s) { set(s, [](Settings& q) { q.logging = true; }); s.rig.storage.full = true; open(s, P_SWEEP, 0, 9000); s.press(KEY_SIDE); if (s.ui.page() != P_HOME) s.press(KEY_SIDE); open(s, P_NOCARD); });
+  scene("157_restarted_by_itself", P_CRASHED, [](Sim& s) { s.rig.sys.crash = true; }, nullptr);
   // SOS
   auto sos = [](Sim& s) { s.rig.buttons.mask |= KEY_SOS; s.step(2100); s.rig.buttons.mask &= (uint16_t)~KEY_SOS; };
   scene("160_sos_holding", -1, none, [](Sim& s) { s.rig.buttons.mask = KEY_SOS; s.step(1300); });

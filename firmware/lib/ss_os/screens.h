@@ -3,7 +3,8 @@
 #include "vm.h"
 namespace ss { namespace os {
 enum Page : uint8_t { P_HOME, P_TOOLS, P_HOLD, P_FLAGS, P_MISSED, P_QUICK, P_AIR, P_NET, P_CHAN, P_BT, P_BLE, P_FIND, P_SWEEP, P_WHERE, P_NAME, P_PLACES, P_PLACE, P_NOSAVE, P_GO, P_THERE,
-  P_MESH, P_PEOPLE, P_PERSON, P_REPLY, P_SENT, P_ASKED, P_ALERT, P_ASK, P_SKY, P_LEVEL, P_TORCH, P_SHARE, P_UPDATE, P_SETUP, P_SCREEN, P_WIFI, P_RADIO, P_UNITS, P_CARD, P_ABOUT, P_FACE, P_LOW, P_DYING, P_OFF, P_NOCARD, P_FAULT, P_USE, P_WHEN, P_COUNT };
+  P_MESH, P_PEOPLE, P_PERSON, P_REPLY, P_SENT, P_ASKED, P_ALERT, P_ASK, P_SKY, P_LEVEL, P_TORCH, P_SHARE, P_UPDATE, P_SETUP, P_SCREEN, P_WIFI, P_RADIO, P_UNITS, P_CARD, P_ABOUT, P_FACE, P_LOW, P_DYING, P_OFF, P_NOCARD, P_FAULT, P_USE, P_WHEN, P_SURE, P_NETS, P_CRASHED, P_BYE, P_COUNT };
+enum Sure : uint8_t { SURE_DELETE, SURE_FORGET, SURE_ERASE }; enum Bye : uint8_t { BYE_OFF, BYE_RESTART, BYE_EMPTY, BYE_ERASE }; inline int32_t sure_arg(uint8_t what, int32_t k = 0) { return what | (k << 4); }
 // tools: the order on the All tools screen
 enum Tool : uint8_t { T_AIR, T_BT, T_SWEEP, T_GO, T_MESH, T_SKY, T_ASK, T_LEVEL, T_TORCH, T_SHARE, T_UPDATE, T_SETUP, T_COUNT };
 struct ToolInfo { const char* name; uint8_t icon, page; };

@@ -11,7 +11,7 @@ static void test_ui_first_use_sets_flags() {
   auto t = std::make_unique<Sim>(); t->rig.flash.data = s->rig.flash.data; t->step(2500); TEST_ASSERT_EQUAL(P_HOME, t->ui.page()); // asked once
 }
 static void test_ui_every_button_everywhere() { // from every screen: B goes back, hold B and the side button go Home
-  for (int p = P_HOME + 1; p < P_COUNT; p++) { auto s = dev(); s->ui.open((uint8_t)p, p == P_PERSON || p == P_REPLY || p == P_ASKED ? 0xB7C4 : 0); s->step(200); s->press(KEY_B); TEST_ASSERT_EQUAL_MESSAGE(P_HOME, s->ui.page(), "B");
+  for (int p = P_HOME + 1; p < P_COUNT; p++) { if (p == P_BYE) continue; /* it is already leaving */ auto s = dev(); s->ui.open((uint8_t)p, p == P_PERSON || p == P_REPLY || p == P_ASKED ? 0xB7C4 : 0); s->step(200); s->press(KEY_B); TEST_ASSERT_EQUAL_MESSAGE(P_HOME, s->ui.page(), "B");
     s->ui.open(P_TOOLS); s->ui.open((uint8_t)p, p == P_PERSON || p == P_REPLY || p == P_ASKED ? 0xB7C4 : 0); s->step(200); if (p % 2) s->hold(KEY_B, 800); else s->press(KEY_SIDE); TEST_ASSERT_EQUAL_MESSAGE(P_HOME, s->ui.page(), "home"); }
 }
 static void test_ui_no_dead_items() { // every lit thing on every screen does something or is plainly information

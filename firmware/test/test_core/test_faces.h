@@ -25,6 +25,7 @@ static void test_gfx_every_letter_in_every_font() { // no missing or broken outl
 }
 static void test_faces_show_what_a_does() { // on every screen of every face the lit item can be seen and tapped, and Up and Down reach every item
   for (int f = 0; f < FACE_COUNT; f++) for (int p = 0; p < P_COUNT; p++) {
+    if (p == P_BYE) continue; // nothing to press there
     auto s = dev(FACES[f]); s->at(0xB7C4, 53.53765, -113.52907); s->press(KEY_SIDE); if (s->ui.page() != P_HOME) s->press(KEY_SIDE); s->ui.open((uint8_t)p, p == P_PERSON || p == P_REPLY || p == P_ASKED ? 0xB7C4 : 0); s->step(300); TEST_ASSERT_EQUAL(f, s->ui.face()); uint64_t seen = 0; char m[80];
     bool grid = p == P_NAME || p == P_QUICK || p == P_TOOLS; static const uint16_t K[] = {KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT}; mock::Rng g(7);
     for (int i = 0; i < (grid ? 400 : 60); i++) { int k = s->ui.view.sel; if (s->ui.view.n && s->ui.view.it[k].act != A_NONE) { snprintf(m, sizeof m, "%s page %d item %d", face::NAME[f], p, k); TEST_ASSERT_TRUE_MESSAGE(drawn(*s, k), m); } seen |= 1ull << k; uint8_t was = s->ui.page(); s->press(grid ? K[g.next() % 4] : i < 30 ? KEY_DOWN : KEY_UP, 80); if (s->ui.page() != was) break; }

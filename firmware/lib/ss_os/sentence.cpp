@@ -157,7 +157,7 @@ void stack(P& p) {
   if (v.icon == IC_ASK) { Say s; s.q("Ask me "); for (int i = 0; i < b; i++) { s.i(i, asked(v.it[i].big, tmp)); s.q(i < b - 2 ? ", " : i == b - 2 ? " or " : "."); } tell(p, h, s, 14, 414, 48, 30); return; }
   if (v.page == P_PEOPLE) { listed(p, h, b, room, 46, 25, [&](Say& s, int i) { flag(s, v, i); }); foot(p, h); return; }
   if (v.icon == IC_GO) { listed(p, h, b, room, 46, 25, [&](Say& s, int i) { if (i == 0) s.q("Waiting for GPS. You saved "); s.i(i, v.it[i].big).q(i == b - 1 ? "." : i == b - 2 ? " and " : ", "); }); foot(p, h); return; }
-  listed(p, h, b, room, 44, 25, [&](Say& s, int i) { const Item& t = v.it[i]; char a[64], q[200]; snprintf(a, sizeof a, "%s", t.small); char* c = strrchr(a, ','); bool at = c && strlen(c) == 7 && c[4] == ':'; if (at) *c = 0; if (i == 0) s.q("You missed ").q(t.shape == SWALLOW ? "a message. " : "this. "); s.i(i, t.big); if (t.shape == SWALLOW) s.q(" said ").quote(a, i == v.sel); else s.q(": ").q(low(a, q)); if (at) s.q(" at ").q(c + 2); s.q(". "); }); foot(p, h);
+  listed(p, h, b, room, 44, 25, [&](Say& s, int i) { const Item& t = v.it[i]; char a[64], q[200]; snprintf(a, sizeof a, "%s", t.small); char* c = strrchr(a, ','); bool at = c && strlen(c) == 7 && c[4] == ':'; if (at) *c = 0; if (i == 0 && v.icon == IC_AIR) s.q(v.body_items() > 1 ? "I know these networks. " : "I know this network. "); else if (i == 0) s.q("You missed ").q(t.shape == SWALLOW ? "a message. " : "this. "); s.i(i, t.big); if (t.shape == SWALLOW) s.q(" said ").quote(a, i == v.sel); else s.q(": ").q(low(a, q)); if (at) s.q(" at ").q(c + 2); s.q(". "); }); foot(p, h);
 }
 void tiles(P& p) {
   const Hue& h = LILAC; paper(p, h); Say s; s.q("Show me ").i(0, "Wi-Fi").q(", ").i(1, "Bluetooth").q(", ").i(2, "odd signals").q(", ").i(3, "my places").q(", ").i(4, "messages").q(" or ").i(5, "the sky").q(". Let me ").i(6, "ask").q(". Be a ").i(7, "level").q(" or a ").i(8, "torch").q(". ").i(9, "Share").q(", ").i(10, "update").q(" or ").i(11, "set up").q("."); tell(p, h, s, 14, 420, 44, 30);
@@ -273,6 +273,31 @@ void joined(P& p) { const View& v = p.v; const Hue& h = LILAC; paper(p, h); Say 
 void download(P& p) { const View& v = p.v; const Hue& h = LILAC; paper(p, h); p.l.rect(0, 0, (int)(W * v.level), 386, 0x231e33); Say s; char t[8]; snprintf(t, sizeof t, "%d%%", (int)lroundf(v.level * 100)); if (strstr(v.small, "Checking")) s.q("Checking ").l(v.big).q(". "); else s.l(v.big).q(" is ").l(t).q(" here. "); s.q("You can keep using me, and SOS still works."); tell(p, h, s, 16, 356, 50, 32); foot(p, h); }
 void flags3(P& p) { const View& v = p.v; const Hue& h = DARK; paper(p, h); Say s; char tmp[200]; s.q("Home shows "); for (int i = 0; i < 3; i++) s.i(i, low(v.it[i].big, tmp)).q(i == 0 ? ", " : i == 1 ? " and " : ". "); s.q("The lit one shows ").q(low(v.it[v.sel < 3 ? v.sel : 0].small, tmp)).q("."); tell(p, h, s, 16, 370, 52, 34); aside(p, h, v.hint); }
 
+// ---------------------------------------------------------------- start-up, choosing, SOS
+const Hue RED_P = {0xb80f1b, 0xffffff, 0xffc9c4};
+void boot(P& p) {
+  const View& v = p.v; paper(p, LILAC); if (v.layout == L_BYE) { Hue h = LILAC; if (v.age > 500) h = {LILAC.bg, 0x81789f, 0x4a4560}; paper(p, h); Say s; s.l(v.big).q(". ").q(v.small).q("."); tell(p, h, s, 96, 300, 56, 34); return; }
+  Say s; s.q("Hello."); if (v.age > 260) s.q(" I'm ").l(v.big); if (v.age > 620) s.q(", ").q(v.small).q("."); Flow f; f.w = 332; f.size = 58; f.lh = 68; flow(&p, LILAC, s, 20, 92, f);
+}
+void pick(P& p) {
+  const View& v = p.v; const Hue& h = LILAC; paper(p, h); Say s; char tmp[200]; s.q(v.big).q(" "); for (int i = 0; i < v.n; i++) s.i(i, i ? low(v.it[i].big, tmp) : v.it[i].big).q(i == v.n - 1 ? "." : i == v.n - 2 ? " or " : ", ");
+  tell(p, h, s, 14, 316, 54, 36); p.l.text(20, 344, 21, v.it[v.sel < v.n ? v.sel : 0].small, h.ink, F_SAY, LEFT, 28); p.l.para(20, 378, 332, 19, v.body, h.dim, F_SAY, 25, 2);
+}
+void faces(P& p) {
+  const View& v = p.v; const Hue& h = LILAC; paper(p, h); preview(p, 0x2a2736, h.ink, 6); Say s; s.q("This is ").l(NAME[v.pick]).q("."); Flow f; f.w = 340; f.size = 30; f.lh = 36; flow(&p, h, s, 20, 304, f); p.l.fit(20, 344, 334, 20, v.body[0] ? v.body : ABOUT[v.pick], h.dim, F_SAY, LEFT, 26); foot(p, h, 0);
+}
+void soshold(P& p) { const View& v = p.v; Hue h = {0x140305, 0xffffff, 0xffc9c4}; paper(p, h); int y = (int)(H * (1 - v.level)); p.l.rect(0, y, W, H - y, RED_P.bg); Say s; s.l("SOS.").q(" ").l(v.big).q(". ").q(v.small).q("."); tell(p, h, s, 14, 400, 66, 40); }
+void sos(P& p) {
+  const View& v = p.v; const Hue& h = RED_P; paper(p, h); Say s; char a[180]; snprintf(a, sizeof a, "%s", v.body); char* b = strchr(a, '\n'); if (b) *b++ = 0; s.l("SOS.").q(" ").l(v.big).q(". ").q(a).q(ends(a) ? " " : ". "); if (b) s.l(b).q(". "); if (v.small[0]) s.q(v.small).q(".");
+  tell(p, h, s, 12, 364, 54, 28); p.l.rect(0, 386, W, 62, 0x12090b); p.l.fit(20, 400, 240, 24, v.hint, 0xffffff, F_SAY, LEFT, 34); p.l.text(348, 402, 20, v.right, h.dim, F_SAY, RIGHT, 32);
+}
+void sosover(P& p) { const View& v = p.v; const Hue& h = LILAC; char tmp[200]; paper(p, h); Say s; s.q("SOS has ").l(low(v.big, tmp)).q(". ").q(v.body); tell(p, h, s, 14, 356, 56, 34); foot(p, h, 0); }
+void sosfriend(P& p) {
+  const View& v = p.v; const Hue& h = RED_P; List& l = p.l; paper(p, h); int top = v.n > 1 ? 292 : 368; Say s; s.l(v.big).q(". "); if (v.aimed) s.q("Go ").g(IC_GO, v.deg).l(v.num).q(" ").q(v.small).q("."); else if (v.num[0] == 'N') s.l(v.num).q(". ").q(v.small).q("."); else s.q("They are at ").l(v.num).q(", ").l(v.small).q("."); if (v.hint[0]) s.q(" ").q(v.hint).q(".");
+  tell(p, h, s, 10, (float)top - 18, 54, 28); l.rect(0, top, W, H - top, 0x12090b); if (v.body[0]) l.text(20, 390, 30, v.body, h.ink, F_SAY, LEFT, 40);
+  for (int i = 0; i < v.n && i < 2; i++) { int y = top + 6 + i * 74; bool on = v.sel == i; const char* t = v.it[i].big; float z = fminf(33, 33 * 322 / fmaxf(322, text_width(F_SAY, 33, t))); if (on) l.rect(10, y + 8, (int)text_width(F_SAY, z, t) + 22, 54, 0xffffff); l.text(20, (float)y + 10, z, t, on ? h.bg : 0xffffff, F_SAY, LEFT, 48); p.h.add(0, y, W, 72, i); }
+}
+
 void banner(P& p) {
   const View& v = p.v; List& l = p.l; p.h.n = 0; Hue c = v.ban.icon == IC_MESH ? PINK : v.ban.icon == IC_GO ? LIME : v.ban.icon == IC_SWEEP ? CORAL : v.ban.icon == IC_POWER ? GOLD : v.ban.icon == IC_BT ? MINT : LILAC, h = {c.ink, c.bg, 0x4a4452}; l.shade(0, 118, W, H - 118, 100); l.shift(0, 0); int y = (int)(-124 * (1 - ease_out(v.ban.slide))); l.rect(0, y, W, 118, h.bg);
   Say s; bool msg = v.ban.icon == IC_MESH && v.ban.tone == AMBER; if (msg && !strstr(v.ban.big, " asks") && !strstr(v.ban.big, " is OK")) { s.l(v.ban.big).q(" says "); s.quote(v.ban.small); } else s.l(v.ban.big).q(ends(v.ban.big) ? " " : ". ").q(v.ban.small);
@@ -284,7 +309,8 @@ void draw_sentence(P& p) {
   switch (p.v.layout) {
     case L_HOME: home(p); break; case L_DIM: dim(p); return; case L_SAY: say(p); break; case L_STACK: stack(p); break; case L_TILES: tiles(p); break; case L_QUICK: quick(p); break; case L_AIR: air(p); break; case L_ONE: one(p); break; case L_CHAN: chan(p); break; case L_BARS: bars(p); break;
     case L_SWEEP: sweep(p); break; case L_FIND: find(p); break; case L_ROWS: rows(p); break; case L_CARD: card(p); break; case L_WHERE: where(p); break; case L_NAMES: names(p); break; case L_GO: going(p); break; case L_THERE: there(p); break; case L_CHAT: chat(p); break; case L_REPLY: reply(p); break; case L_ALERT: alert(p); break;
-    case L_SKY: sky(p); break; case L_SKYOFF: skyoff(p); break; case L_LEVEL: level(p); break; case L_TORCH: torch(p); break; case L_QR: qr(p); break; case L_JOINED: joined(p); break; case L_DOWNLOAD: download(p); break; case L_FLAGS: flags3(p); break; default: break;
+    case L_SKY: sky(p); break; case L_SKYOFF: skyoff(p); break; case L_LEVEL: level(p); break; case L_TORCH: torch(p); break; case L_QR: qr(p); break; case L_JOINED: joined(p); break; case L_DOWNLOAD: download(p); break; case L_FLAGS: flags3(p); break;
+    case L_BOOT: case L_BYE: boot(p); break; case L_PICK: pick(p); break; case L_FACES: faces(p); break; case L_SOSHOLD: soshold(p); break; case L_SOS: sos(p); break; case L_SOSOVER: sosover(p); break; case L_SOSFRIEND: sosfriend(p); break; default: break;
   }
   if (p.v.ban.on) banner(p);
 }

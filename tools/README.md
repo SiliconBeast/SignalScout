@@ -9,4 +9,5 @@
 | `contact_sheet.py` | Tile screenshots into contact sheets |
 | `make_release.py` | Write the OTA manifest for a release |
 | `build_web.sh` | Build the browser simulator (needs `ziglang`) |
+| `check_web.mjs` | Run the browser simulator in Node: starts, every face differs, switches off and on |
 | `pack_web.py` | Put the browser simulator into one HTML file |

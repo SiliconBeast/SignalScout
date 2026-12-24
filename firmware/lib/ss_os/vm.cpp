@@ -69,7 +69,8 @@ void Vm::apply(const Event& e) {
       break;
     case EV_OTA: ota = u.ota; t_ota = e.t_ms; break;
     case EV_TILT: pitch = u.tilt.pitch; roll = u.tilt.roll; have_tilt = true; t_tilt = e.t_ms; break;
-    case EV_LOG: logged[0] = u.log.sweep; logged[1] = u.log.route; logged[2] = u.log.msgs; break;
+    case EV_LOG: logged[0] = u.log.sweep; logged[1] = u.log.route; logged[2] = u.log.msgs; card_stuck = u.log.stuck; break;
+    case EV_NETS: n_nets = u.nets.n > 4 ? 4 : u.nets.n; memcpy(nets, u.nets.name, sizeof nets); break;
     case EV_FAULTS: faults = u.faults; break;
     case EV_LAST: if (!have_pos) { have_pos = true; lat = u.last.lat_e7 * 1e-7; lon = u.last.lon_e7 * 1e-7; } break;
     case EV_NAME: { Friend* f = need_friend(*this, u.name.id); snprintf(f->name, sizeof f->name, "%s", u.name.name); break; }

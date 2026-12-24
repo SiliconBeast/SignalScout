@@ -20,7 +20,7 @@ enum EvType : uint8_t {
   EV_WIFI_BEGIN, EV_WIFI_AP, EV_WIFI_END, EV_BLE_BEGIN, EV_BLE_DEV, EV_BLE_END,
   EV_WP_BEGIN, EV_WP_ITEM, EV_WP_END, EV_TOAST,
   EV_NET, EV_TIME, EV_WEATHER, EV_OTA, EV_TILT,
-  EV_SENT, EV_NAME, EV_SAVED, EV_FIND, EV_LOG, EV_FAULTS, EV_LAST,
+  EV_SENT, EV_NAME, EV_SAVED, EV_FIND, EV_LOG, EV_FAULTS, EV_LAST, EV_NETS, EV_CRASHED,
 };
 struct LoraStatus { bool ok; uint8_t channel; uint16_t node_id; uint16_t tx_count, rx_count; uint8_t budget_pct; bool asleep; };
 struct Event {
@@ -41,7 +41,8 @@ struct Event {
     struct { uint16_t id; char name[16]; } name;
     struct { uint8_t result; int8_t index; } saved;                             // Saved: 0 ok, 1 no GPS, 2 list is full
     struct { int8_t rssi; bool seen; } find;
-    struct { uint16_t sweep, route, msgs; } log;                                // lines written since switched on
+    struct { uint16_t sweep, route, msgs; bool stuck; } log;                    // lines written since switched on; stuck: the card takes no more
+    struct { char name[4][33]; uint8_t n; } nets;                               // saved networks, names only
     uint32_t faults;
     struct { int32_t lat_e7, lon_e7; } last;                                    // where we were before switching off
   } u;
@@ -72,6 +73,8 @@ enum CmdType : uint8_t {
   CMD_NAME,          // a = friend, text = name; bit 16 set = chosen on this device, wins over theirs
   CMD_FIND,          // a = 0 stop, 1 Wi-Fi (text = 6 address bytes + channel), 2 Bluetooth (6 address bytes)
   CMD_LEVEL_ZERO,
+  CMD_WIFI_FORGET,   // a = index of the saved network
+  CMD_ERASE,         // everything kept inside the device, then restart
 };
 enum Haptic : uint8_t { HAP_CLICK = 1, HAP_DOUBLE = 10, HAP_BUZZ = 14, HAP_ALERT = 16 }; // DRV2605 ROM effects
 struct Cmd {

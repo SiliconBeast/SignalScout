@@ -166,9 +166,9 @@ struct Sled : ISledLink {
   void emit(uint8_t type, const uint8_t* p, uint8_t n) { uint8_t f[80]; size_t len = proto::encode(type, seq++, p, n, f, sizeof f); out.insert(out.end(), f, f + len); }
 };
 struct Storage : IStorage {
-  bool present = true; std::map<std::string, std::string> files;
+  bool present = true, full = false; std::map<std::string, std::string> files;
   bool mounted() override { return present; }
-  bool append(const char* path, const char* line) override { if (!present) return false; files[path] += line; files[path] += "\n"; return true; }
+  bool append(const char* path, const char* line) override { if (!present || full) return false; files[path] += line; files[path] += "\n"; return true; }
   int read(const char* path, char* buf, int max) override {
     auto it = files.find(path); if (!present || it == files.end()) return -1;
     int n = (int)it->second.size() < max ? (int)it->second.size() : max; memcpy(buf, it->second.data(), (size_t)n); return n;
@@ -178,9 +178,10 @@ struct Storage : IStorage {
 struct Flash : IFlash {
   std::map<std::string, std::string> data;
   int read(const char* k, char* buf, int max) override { auto it = data.find(k); if (it == data.end()) return -1; int n = (int)it->second.size() < max ? (int)it->second.size() : max; memcpy(buf, it->second.data(), (size_t)n); return n; }
-  bool write(const char* k, const char* d) override { data[k] = d; return true; }
+  bool erased = false; void erase() override { data.clear(); erased = true; }
+  bool write(const char* k, const char* d) override { if (erased) return false; data[k] = d; return true; }
 };
-struct System : ISystem { bool slept = false, back = false; uint32_t seed = 4242; uint32_t random() override { return seed; } bool went_back() override { return back; } uint16_t node_id() override { return 0x51A7; } void deep_sleep() override { slept = true; } };
+struct System : ISystem { bool slept = false, back = false, crash = false; bool crashed() override { return crash; } uint32_t seed = 4242; uint32_t random() override { return seed; } bool went_back() override { return back; } uint16_t node_id() override { return 0x51A7; } void deep_sleep() override { slept = true; } };
 
 // Everything wired together.
 // Wi-Fi station / hotspot / HTTPS / OTA. One known network ("HackerspaceYEG"), canned
@@ -198,7 +199,7 @@ struct Net : INet {
   }
   int8_t sta_rssi() override { return -58; } int clients = 1;
   void ip(char* o, int cap) override { snprintf(o, (size_t)cap, "10.42.0.37"); }
-  bool ap_begin(const char*, const char*) override { ap = true; t_ap = clk.ms; return true; }
+  bool ap_begin(const char*, const char*) override { if (no_ap) return false; ap = true; t_ap = clk.ms; return true; } bool no_ap = false; int restarts = 0;
   void ap_end() override { ap = false; }
   uint8_t ap_clients() override { return ap && clk.ms - t_ap > 3000 ? (uint8_t)clients : 0; }
   int http_get(const char* url, char* buf, int cap) override {
@@ -220,7 +221,7 @@ struct Net : INet {
   bool ntp(uint32_t& u) override { if (sta_state() != NET_ONLINE) return false; u = unix_at_0 + clk.ms / 1000; return true; }
   bool ota_begin(const char*, uint32_t, const char*) override { ota = true; t_ota = clk.ms; return true; }
   int ota_poll() override { if (!ota) return -1; uint32_t p = (clk.ms - t_ota) / 80; return p > 100 ? (p > 110 ? 101 : 100) : (int)p; }
-  void restart() override {}
+  void restart() override { restarts++; }
 };
 
 struct Rig {

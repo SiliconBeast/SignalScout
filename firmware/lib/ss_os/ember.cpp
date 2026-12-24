@@ -200,6 +200,29 @@ void joined(P& p) { const View& v = p.v; List& l = p.l; head(p, v.title); l.roun
 void download(P& p) { const View& v = p.v; List& l = p.l; sil(l, IC_UPDATE, 122, 22 + 6 * sinf((float)v.age / 260), 124, C3); bar(l, 18, 186, 332, 34, C5); bar(l, 18, 186, 332 * fmaxf(v.level, .1f), 34, PILL); l.fit(18, 236, 334, 40, v.big, C1, F_ROUNDB, LEFT, 48); l.text(19, 292, 22, v.small, C1, F_ROUND, LEFT, 28); l.para(19, 324, 332, 21, v.body, C2, F_ROUND, 27, 2); foot(p); }
 void flags3(P& p) { const View& v = p.v; List& l = p.l; head(p, v.title); for (int i = 0; i < 3; i++) { int y = 56 + i * 110; bool on = v.sel == i; l.round(8, y, 352, 104, 20, on ? C4 : C5); sil(l, v.it[i].icon, 28, (float)y + 22, 60, on ? C1 : C3); l.fit(112, (float)y + 20, on ? 190 : 236, 30, v.it[i].big, on ? C1 : C2, F_ROUNDB, LEFT, 36); l.fit(113, (float)y + 58, on ? 190 : 236, 20, v.it[i].small, C2, F_ROUND, LEFT, 26); if (on) { const float a[] = {322, y + 40.f, 322, y + 64.f, 308, y + 52.f}, b[] = {332, y + 40.f, 332, y + 64.f, 346, y + 52.f}; l.poly(a, 3, C1); l.poly(b, 3, C1); } p.h.add(0, y - 3, W, 110, i); } l.text(20, 398, 21, v.hint, C2, F_ROUND, LEFT, 28); }
 
+// ---------------------------------------------------------------- start-up, choosing, SOS
+const uint32_t HOT = 0xf0360f; // your own SOS and a friend's: the only time this face is bright
+void boot(P& p) { // one solid S that heats up, and cools down again when it switches off
+  const View& v = p.v; List& l = p.l; bool bye = v.layout == L_BYE; float t = bye ? 1 - (float)v.age / 900 : ((float)v.age - 80) / 900; t = t < 0 ? 0 : t > 1 ? 1 : t; const float q[] = {252, 62, 148, 62, 116, 92, 116, 122, 148, 150, 220, 150, 252, 180, 252, 210, 220, 240, 116, 240}; l.line(q, 10, 46, bye && t <= 0 ? C5 : heat(t * .82f));
+  float z = fit_size(v.big, 336, 1, 46, 30, F_ROUNDB); l.text(184, 296, z, v.big, C1, F_ROUNDB, CENTER, 56); l.para(184, 358, 330, 21, v.small, C2, F_ROUND, 27, 2, CENTER);
+}
+void pick(P& p) {
+  const View& v = p.v; List& l = p.l; l.text(18, 8, 31, v.big, C1, F_ROUNDB, LEFT, 38); l.para(18, 48, 334, 19, v.body, C2, F_ROUND, 24, 2);
+  for (int i = 0; i < v.n; i++) { int y = 106 + i * 85; bool on = v.sel == i; if (on) l.round(8, y, 352, 80, 20, C4); sil(l, v.it[i].icon, 24, (float)y + 15, 50, on ? C1 : C3); l.fit(94, (float)y + 10, 252, 28, v.it[i].big, on ? C1 : C2, F_ROUNDB, LEFT, 34); squeeze(l, 94, (float)y + 45, 256, 20, 17, v.it[i].small, on ? C1 : C2, F_ROUND, LEFT, 25); p.h.add(0, y - 2, W, 85, i); }
+}
+void faces(P& p) { const View& v = p.v; List& l = p.l; preview(p, C5, C2, 9); l.text(184, 302, 31, NAME[v.pick], C1, F_ROUNDB, CENTER, 38); { const char* t = v.body[0] ? v.body : ABOUT[v.pick]; l.text(184, 341, fminf(20, 20 * 338 / text_width(F_ROUND, 20, t)), t, C2, F_ROUND, CENTER, 26); } foot(p, 0); }
+void soshold(P& p) { const View& v = p.v; List& l = p.l; const uint32_t c = 0xffe6dc; l.ring(184, 104, 30 + 330 * v.level * v.level, 0, 0xc42a0c); l.text(184, 36, 112, "SOS", c, F_ROUNDB, CENTER, 130); l.para(184, 206, 320, 36, v.big, c, F_ROUNDB, 43, 3, CENTER); l.text(184, 396, 23, v.small, c, F_ROUND, CENTER, 30); }
+void sos(P& p) {
+  const View& v = p.v; List& l = p.l; bool r = v.pick; l.rect(0, 0, W, H, HOT); l.text(18, r ? 4.f : 0.f, r ? 72.f : 112.f, "SOS", INK, F_ROUNDB, LEFT, r ? 82.f : 122.f); float y = r ? 92 : 126, z = fit_size(v.big, 330, r ? 2 : 3, r ? 41 : 35, 28, F_ROUNDB), lh = roundf(z * 1.14f); int n = l.para(18, y, 334, z, v.big, INK, F_ROUNDB, lh, 3); y += n * lh + 8;
+  float end = r ? 344 : 374, b = fit_size(v.body, 328, (int)((end - y) / 28), 25, 20, F_ROUND); l.para(18, y, 334, b, v.body, INK, F_ROUND, roundf(b * 1.24f), (int)((end - y) / (b * 1.24f))); l.fit(18, 346, 334, 21, v.small, INK, F_ROUNDB, LEFT, 27); l.round(8, 384, 352, 56, 18, INK); l.fit(26, 398, 226, 23, v.hint, C1, F_ROUNDB, LEFT, 28); l.text(342, 400, 20, v.right, C2, F_ROUND, RIGHT, 26);
+}
+void sosover(P& p) { const View& v = p.v; List& l = p.l; sil(l, SIL_PERSON, 20, 40, 92, C3); l.text(128, 40, 28, "SOS", C2, F_ROUNDB, LEFT, 36); l.text(128, 76, 44, v.big, C1, F_ROUNDB, LEFT, 52); l.para(18, 168, 334, 28, v.body, C1, F_ROUND, 36, 4); foot(p, 0); }
+void sosfriend(P& p) {
+  const View& v = p.v; List& l = p.l; l.rect(0, 0, W, H, HOT); float z = fit_size(v.big, 334, 2, 42, 30, F_ROUNDB); l.para(18, 6, 338, z, v.big, INK, F_ROUNDB, 48, 2); if (v.aimed) ptr(l, 78, 186, 124, v.deg, INK); float x = v.aimed ? 160 : 18, w = 352 - x;
+  squeeze(l, x, 118, w, 48, 28, v.num, INK, F_ROUNDB, LEFT, 58); l.para(x + 1, 178, w, 21, v.small, INK, F_ROUND, 26, 2); l.fit(x + 1, 234, w, 20, v.hint, INK, F_ROUND, LEFT, 26); if (v.body[0]) { l.round(8, 372, 352, 68, 20, INK); l.text(28, 386, 29, v.body, C1, F_ROUNDB, LEFT, 38); }
+  for (int i = 0; i < v.n && i < 2; i++) { int y = v.n == 1 || i ? 372 : 294; bool on = v.sel == i; l.round(8, y, 352, 70, 20, on ? INK : 0xff7650); squeeze(l, 28, (float)y + 16, 316, 28, 20, v.it[i].big, on ? C1 : INK, F_ROUNDB, LEFT, 38); p.h.add(0, y - 3, W, 76, i); }
+}
+
 void banner(P& p) {
   const View& v = p.v; List& l = p.l; p.h.n = 0; l.shade(0, 118, W, H - 118, 100); l.shift(0, -124 * (1 - ease_out(v.ban.slide))); l.rect(0, 0, W, 118, 0); bool hot = v.ban.tone == AMBER; l.round(6, 6, 356, 106, 22, hot ? PILL : C4); uint32_t c = hot ? INK : C1; sil(l, silhouette(v.ban.icon, ""), 24, 28, 60, c);
   l.fit(104, 16, 246, 29, v.ban.big, c, F_ROUNDB, LEFT, 36); l.para(104, 54, 246, 20, v.ban.small, c, F_ROUND, 25, 2); l.shift(0, 0); p.h.add(0, 124, W, H - 124, HIT_LEAVE); p.h.add(0, 0, W, 118, HIT_BANNER);
@@ -210,7 +233,8 @@ void draw_ember(P& p) {
   switch (p.v.layout) {
     case L_HOME: home(p); break; case L_DIM: dim(p); return; case L_SAY: say(p); break; case L_STACK: stack(p); break; case L_TILES: tiles(p); break; case L_QUICK: quick(p); break; case L_AIR: air(p); break; case L_ONE: one(p); break; case L_CHAN: chan(p); break; case L_BARS: bars(p); break;
     case L_SWEEP: sweep(p); break; case L_FIND: find(p); break; case L_ROWS: rows(p); break; case L_CARD: card(p); break; case L_WHERE: where(p); break; case L_NAMES: names(p); break; case L_GO: going(p); break; case L_THERE: there(p); break; case L_CHAT: chat(p); break; case L_REPLY: reply(p); break; case L_ALERT: alert(p); break;
-    case L_SKY: sky(p); break; case L_SKYOFF: skyoff(p); break; case L_LEVEL: level(p); break; case L_TORCH: torch(p); break; case L_QR: qr(p); break; case L_JOINED: joined(p); break; case L_DOWNLOAD: download(p); break; case L_FLAGS: flags3(p); break; default: break;
+    case L_SKY: sky(p); break; case L_SKYOFF: skyoff(p); break; case L_LEVEL: level(p); break; case L_TORCH: torch(p); break; case L_QR: qr(p); break; case L_JOINED: joined(p); break; case L_DOWNLOAD: download(p); break; case L_FLAGS: flags3(p); break;
+    case L_BOOT: case L_BYE: boot(p); break; case L_PICK: pick(p); break; case L_FACES: faces(p); break; case L_SOSHOLD: soshold(p); break; case L_SOS: sos(p); break; case L_SOSOVER: sosover(p); break; case L_SOSFRIEND: sosfriend(p); break; default: break;
   }
   if (p.v.ban.on) banner(p);
 }

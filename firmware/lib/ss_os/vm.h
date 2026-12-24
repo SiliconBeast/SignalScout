@@ -25,7 +25,7 @@ struct Vm {
   LoraStatus lora{}; bool sos = false; uint32_t t_sos = 0; uint16_t heard[6] = {0}; bool coming[6] = {false}; int n_heard = 0; bool muted = false;
   Friend fr[MAX_FRIENDS]; int n_fr = 0; Msg msg[MAX_MSG]; int n_msg = 0;
   Waypoint wp[MAX_PLACES]; int n_wp = 0; bool wp_loaded = false; int saved_index = -1; uint8_t saved_result = 0; uint32_t t_saved = 0;
-  bool card = false, storage_known = false; NetStatus wifi{}; Weather wx{}; bool have_wx = false; uint32_t t_wx = 0; Weather baro{}; bool have_baro = false;
+  bool card = false, storage_known = false; bool card_stuck = false; NetStatus wifi{}; char nets[4][33] = {{0}}; int n_nets = 0; Weather wx{}; bool have_wx = false; uint32_t t_wx = 0; Weather baro{}; bool have_baro = false;
   OtaStatus ota{}; uint32_t t_ota = 0; float pitch = 0, roll = 0; bool have_tilt = false; uint32_t t_tilt = 0; uint16_t logged[3] = {0, 0, 0}; uint32_t faults = 0;
   struct { bool on; bool person; uint16_t id; char name[16]; double lat, lon; uint32_t t0; } go{};
   struct { uint8_t kind; uint8_t addr[7]; char name[33]; int8_t hist[FIND_N]; int n; int8_t rssi; uint32_t t_seen; bool any; } target{};

@@ -9,12 +9,12 @@ namespace ss { namespace os {
 using gfx::Icon; using gfx::IC_NONE;
 
 enum Layout : uint8_t { L_HOME, L_DIM, L_SAY, L_STACK, L_TILES, L_QUICK, L_AIR, L_ONE, L_CHAN, L_BARS, L_SWEEP, L_FIND, L_ROWS, L_CARD, L_WHERE, L_NAMES, L_GO, L_THERE, L_CHAT, L_REPLY,
-  L_SKY, L_SKYOFF, L_LEVEL, L_TORCH, L_QR, L_JOINED, L_DOWNLOAD, L_ALERT, L_FLAGS, L_BOOT, L_PICK, L_SOSHOLD, L_SOS, L_SOSOVER, L_SOSFRIEND, L_FACES, L_BLANK };
+  L_SKY, L_SKYOFF, L_LEVEL, L_TORCH, L_QR, L_JOINED, L_DOWNLOAD, L_ALERT, L_FLAGS, L_BOOT, L_PICK, L_SOSHOLD, L_SOS, L_SOSOVER, L_SOSFRIEND, L_FACES, L_BYE, L_BLANK };
 enum Shape : uint8_t { SQUARE, SWALLOW, PENNANT };                  // information, needs you, a tool or a way to go
 enum Tone : uint8_t { PLAIN, AMBER, BLUE, RED, DIMMED };
 
 enum Act : uint8_t { A_NONE, A_OPEN, A_SWAP, A_BACK, A_HOME, A_STEP, A_TOGGLE, A_SAVE, A_RENAME, A_DELETE, A_GO_PLACE, A_GO_FRIEND, A_GO_STOP, A_SEND_POS, A_ASK_POS, A_SAY, A_RETRY, A_FIND_NET, A_FIND_BLE, A_CLEAR_MISSED,
-  A_FLAG, A_USE, A_ZERO, A_TORCH_RED, A_HOTSPOT, A_OTA, A_JOIN, A_SAVER, A_SLEEP, A_COMING, A_PUT_ASIDE, A_SOS_AGAIN, A_LOG_OFF, A_MESH_ON, A_LAST_PLACE, A_FACE };
+  A_FLAG, A_USE, A_ZERO, A_TORCH_RED, A_HOTSPOT, A_OTA, A_JOIN, A_SAVER, A_SLEEP, A_COMING, A_PUT_ASIDE, A_SOS_AGAIN, A_LOG_OFF, A_MESH_ON, A_LAST_PLACE, A_FACE, A_FORGET, A_ERASE };
 
 struct Item {
   char big[34], small[64], val[24]; uint8_t icon, shape, tone, act; int32_t arg; uint32_t key; float level, deg; bool has_deg, foot, on;

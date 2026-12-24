@@ -10,7 +10,7 @@ float fit_size(const char* s, float w, int lines, float most, float least, int f
 void squeeze(gfx::List& l, float x, float y, float w, float size, float least, const char* s, uint32_t c, int font, gfx::Align al = gfx::LEFT, float lh = 0); // smaller first, then shortened
 uint8_t silhouette(uint8_t icon, const char* name);        // a place called Truck looks like one
 bool wet(uint8_t cond); bool night(const View& v);
-bool shared(P& p);                                         // start-up, first question, faces and SOS are the same everywhere
+void preview(P& p, uint32_t frame, uint32_t arrows, float width); // choosing a face: Home in that face, with an arrow on both sides
 extern const char* const NAME[FACE_COUNT]; extern const char* const ABOUT[FACE_COUNT];
 }
 void draw_hoist(face::P& p); void draw_sentence(face::P& p); void draw_traces(face::P& p); void draw_ember(face::P& p);

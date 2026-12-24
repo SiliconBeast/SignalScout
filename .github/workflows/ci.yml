@@ -45,7 +45,9 @@ jobs:
           mkdir -p shots
           .pio/build/sim/program --shots shots
           for f in sentence traces ember; do mkdir -p shots/$f; .pio/build/sim/program --shots shots/$f --face $f; done
-          test "$(ls shots/*.png | wc -l)" -ge 120
+          test "$(ls shots/*.png | wc -l)" -ge 139
+      - name: Browser simulator starts and behaves
+        run: node tools/check_web.mjs
       - uses: actions/upload-artifact@v7
         with:
           name: screenshots

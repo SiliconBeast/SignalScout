@@ -121,7 +121,7 @@ int NetSvc::load_networks(const char* t, char ssid[][33], char pass[][64], int m
 }
 void NetSvc::publish(uint32_t now) {
   Event e(EV_NET, now); NetStatus& s = e.u.net;
-  s.state = state_; s.known = (uint8_t)n_nets_; s.ap = ap_; s.ap_clients = ap_ ? hal_.net->ap_clients() : 0;
+  s.state = state_; s.known = (uint8_t)n_nets_; s.ap = ap_; s.ap_clients = ap_ ? hal_.net->ap_clients() : 0; s.ap_failed = ap_failed_;
   s.rssi = state_ == NET_ONLINE ? hal_.net->sta_rssi() : 0;
   if (state_ == NET_ONLINE || state_ == NET_CONNECTING) snprintf(s.ssid, sizeof s.ssid, "%s", ssid_[try_ % (n_nets_ ? n_nets_ : 1)]);
   if (state_ == NET_ONLINE) hal_.net->ip(s.ip, sizeof s.ip);
@@ -159,10 +159,20 @@ void NetSvc::load_known() { // inside the device; networks from a /wifi.txt on t
 void NetSvc::add_network(const char* line) { // newest first, one entry per name, four at most
   const char* tab = strchr(line, '\t'); if (!tab || tab == line) return;
   char add[1][33], pw[1][64]; if (!load_networks(line, add, pw, 1)) return;
-  char out[512]; int o = snprintf(out, sizeof out, "%s\t%s\n", add[0], pw[0]);
-  for (int i = 0, k = 1; i < n_nets_ && k < 4; i++) if (strcmp(ssid_[i], add[0])) { o += snprintf(out + o, sizeof out - (size_t)o, "%s\t%s\n", ssid_[i], pass_[i]); k++; }
+  int same = -1; for (int i = 0; i < n_nets_; i++) if (!strcmp(ssid_[i], add[0])) same = i;
+  char one[100]; snprintf(one, sizeof one, "%s\t%s\n", add[0], pw[0]); write_known(same, one);
+}
+void NetSvc::write_known(int skip, const char* first) {
+  char out[512]; int o = snprintf(out, sizeof out, "%s", first);
+  for (int i = 0, k = first[0] ? 1 : 0; i < n_nets_ && k < 4; i++) if (i != skip) { o += snprintf(out + o, sizeof out - (size_t)o, "%s\t%s\n", ssid_[i], pass_[i]); k++; }
   hal_.flash->write("nets", out); load_known();
 }
+void NetSvc::forget_network(int k) {
+  if (k < 0 || k >= n_nets_) return;
+  bool joined = (state_ == NET_ONLINE || state_ == NET_CONNECTING) && k == try_ % n_nets_; char now[33]; snprintf(now, sizeof now, "%s", ssid_[try_ % n_nets_]); write_known(k, "");
+  if (joined) { hal_.net->sta_end(); synced_ = false; try_ = 0; state_ = n_nets_ ? NET_SCANNING : NET_NO_NETWORK; } else for (int i = 0; i < n_nets_; i++) if (!strcmp(ssid_[i], now)) try_ = i;
+}
+void NetSvc::publish_known(uint32_t now) { Event e(EV_NETS, now); e.u.nets.n = (uint8_t)n_nets_; for (int i = 0; i < n_nets_ && i < 4; i++) snprintf(e.u.nets.name[i], 33, "%s", ssid_[i]); bus_.events.push(e); }
 void NetSvc::begin_join(uint32_t now, bool on) {
   want_ = on;
   if (on) { load_known(); try_ = 0; state_ = n_nets_ ? NET_SCANNING : NET_NO_NETWORK; t_retry_ = now; }
@@ -171,7 +181,10 @@ void NetSvc::begin_join(uint32_t now, bool on) {
 }
 void NetSvc::tick(uint32_t now) {
   Cmd c;
-  if (!loaded_ && sh_.settings_rev) { loaded_ = true; load_known(); if (hal_.sys->went_back()) ota_status(now, OTA_WENT_BACK); }
+  if (!loaded_ && sh_.settings_rev) { loaded_ = true; load_known(); publish_known(now); char fw[16] = ""; int n = hal_.flash->read("fw", fw, sizeof fw - 1); fw[n > 0 ? n : 0] = 0;
+    if (hal_.sys->went_back()) ota_status(now, OTA_WENT_BACK); else if (n > 0 && strcmp(fw, SS_FW_VERSION)) ota_status(now, OTA_UPDATED);
+    if (strcmp(fw, SS_FW_VERSION)) hal_.flash->write("fw", SS_FW_VERSION);
+  }
   if (loaded_ && rev_ != sh_.settings_rev) { rev_ = sh_.settings_rev; if (sh_.settings.wifi != want_) begin_join(now, sh_.settings.wifi); }
   while (inbox.pop(c)) {
     if (c.type == CMD_NET) {
@@ -180,8 +193,7 @@ void NetSvc::tick(uint32_t now) {
       if (c.a && !ap_) {
         uint16_t id = hal_.sys->node_id(); snprintf(ap_ssid_, sizeof ap_ssid_, "SignalScout-%04X", id);
         uint32_t k = (uint32_t)id * 2654435761u; snprintf(ap_pass_, sizeof ap_pass_, "ss%08lx", (unsigned long)(k ^ 0x5C5C5C5Cu));
-        ap_ = hal_.net->ap_begin(ap_ssid_, ap_pass_);
-        if (!ap_) { Event t(EV_TOAST, now); snprintf(t.u.toast, sizeof t.u.toast, "Hotspot failed to start"); bus_.events.push(t); }
+        ap_ = hal_.net->ap_begin(ap_ssid_, ap_pass_); ap_failed_ = !ap_;
       } else if (!c.a && ap_) { hal_.net->ap_end(); ap_ = false; }
       publish(now);
     } else if (c.type == CMD_OTA) {
@@ -192,8 +204,8 @@ void NetSvc::tick(uint32_t now) {
       } else if (c.a == 2 && (ota_.state == OTA_READY || hal_.net->ota_poll() > 100) && !sh_.sos) hal_.net->restart(); // also after a web-console upload
     } else if (c.type == CMD_WX_REFRESH) { wx_due_ = true; }
     else if (c.type == CMD_WIFI_ADD) {
-      c.text[sizeof c.text - 1] = 0; add_network(c.text); if (want_ && state_ != NET_ONLINE) begin_join(now, true); else publish(now);
-    }
+      c.text[sizeof c.text - 1] = 0; add_network(c.text); publish_known(now); if (want_ && state_ != NET_ONLINE) begin_join(now, true); else publish(now);
+    } else if (c.type == CMD_WIFI_FORGET) { forget_network(c.a); publish_known(now); publish(now); }
   }
   // station state machine: try each saved network in turn
   if (want_ && n_nets_) {
@@ -499,7 +511,7 @@ void MeshSvc::deliver(const mesh::RxResult& r, float rssi, float snr, uint32_t n
 }
 void MeshSvc::set_sos(uint32_t now, bool on) {
   if (on == sh_.sos) return;
-  sh_.sos = on; t_sos_ = now; mute_ = false; memset(sos_ids_, 0, sizeof sos_ids_);
+  hal_.flash->write("sos", on ? "1" : "0"); sh_.sos = on; t_sos_ = now; mute_ = false; memset(sos_ids_, 0, sizeof sos_ids_);
   if (on && !sh_.settings.mesh) { Cmd c(CMD_SET_SETTINGS); c.settings = sh_.settings; c.settings.mesh = true; bus_.cmds.push(c); }
   sos_packet(now, !on);
   if (sh_.settings.haptics) hal_.haptics->play(HAP_ALERT);
@@ -666,16 +678,21 @@ void StoreSvc::name_place(int i, const char* want) {
   if (o >= 0) { char base[13]; snprintf(base, sizeof base, "%.12s", nm); for (int k = 2; k <= MAX_WP + 1; k++) { snprintf(nm, sizeof nm, "%s %d", base, k); if (taken(nm) < 0) break; } }
   snprintf(wps_[i].name, sizeof wps_[i].name, "%s", nm);
 }
+void StoreSvc::publish_log(uint32_t now) { Event e(EV_LOG, now); e.u.log.sweep = lines_[0]; e.u.log.route = lines_[1]; e.u.log.msgs = lines_[2]; e.u.log.stuck = stuck_; bus_.events.push(e); }
 void StoreSvc::tick(uint32_t now) {
   if (!loaded_ || due(now, t_mount_, 3000)) {
     bool m = hal_.storage->mounted();
     if (!loaded_ || m != mounted_) {
-      mounted_ = m; load();
+      mounted_ = m; fails_ = 0; if (stuck_) { stuck_ = false; publish_log(now); } load(); bool first = !loaded_;
       if (!loaded_ && hal_.faults) { Event f(EV_FAULTS, now); f.u.faults = hal_.faults; bus_.events.push(f); }
       if (!loaded_ && sh_.have_pos) { Event q(EV_LAST, now); q.u.last.lat_e7 = sh_.last_lat_e7; q.u.last.lon_e7 = sh_.last_lon_e7; bus_.events.push(q); }
       loaded_ = true; sh_.settings_rev = sh_.settings_rev + 1;
       Event e(EV_STORAGE, now); e.u.storage.mounted = m; bus_.events.push(e);
       publish_settings(now); publish_waypoints(now); publish_names(now);
+      if (first) { // an SOS that was on when it crashed goes on; after a normal start it is over
+        char on[4] = ""; int n = hal_.flash->read("sos", on, 3); bool had = n > 0 && on[0] == '1', crash = hal_.sys->crashed(); if (had && crash) bus_.cmds.push(Cmd(CMD_SOS, 1)); else if (had) hal_.flash->write("sos", "0");
+        if (crash) bus_.events.push(Event(EV_CRASHED, now));
+      }
     }
   }
   save_last(now);
@@ -707,10 +724,11 @@ void StoreSvc::tick(uint32_t now) {
     }
   }
   LogLine l; int budget = 4; // a few lines per tick keeps the SPI bus free for LoRa
-  while (budget-- > 0 && log_.pop(l)) if (mounted_ && hal_.storage->append(l.path, l.line)) lines_[l.path[1] == 's' ? 0 : l.path[1] == 't' ? 1 : 2]++;
+  while (budget-- > 0 && log_.pop(l)) if (mounted_ && hal_.storage->append(l.path, l.line)) { lines_[l.path[1] == 's' ? 0 : l.path[1] == 't' ? 1 : 2]++; fails_ = 0; if (stuck_) { stuck_ = false; publish_log(now); } }
+    else if (mounted_ && fails_ < 200 && ++fails_ >= 3 && !stuck_ && hal_.storage->mounted()) { stuck_ = true; publish_log(now); }
   if (due(now, t_logev_, 2000)) {
     uint16_t sum = (uint16_t)(lines_[0] + lines_[1] + lines_[2]);
-    if (sum != lines_pub_) { lines_pub_ = sum; Event e(EV_LOG, now); e.u.log.sweep = lines_[0]; e.u.log.route = lines_[1]; e.u.log.msgs = lines_[2]; bus_.events.push(e); }
+    if (sum != lines_pub_) { lines_pub_ = sum; publish_log(now); }
   }
 }
 
@@ -728,8 +746,9 @@ void Services::route(uint32_t now) {
       case CMD_FIND: scan.inbox.push(c); break;
       case CMD_LEVEL_ZERO: shared.level_zero = true; break;
       case CMD_HAPTIC: if (shared.settings.haptics) hal.haptics->play((uint8_t)c.a); break;
-      case CMD_NET: case CMD_HOTSPOT: case CMD_OTA: case CMD_WX_REFRESH: case CMD_WIFI_ADD: net.inbox.push(c); break;
+      case CMD_NET: case CMD_HOTSPOT: case CMD_OTA: case CMD_WX_REFRESH: case CMD_WIFI_ADD: case CMD_WIFI_FORGET: net.inbox.push(c); break;
       case CMD_BRIGHTNESS: shared.brightness_override = (int16_t)c.a; break;
+      case CMD_ERASE: if (!shared.sos) { hal.flash->erase(); hal.net->restart(); } break;
       case CMD_SLEEP: {
         if (shared.sos) break; // never sleep through an active SOS
         uint8_t f[32]; size_t n = ubx::backup_request(f, sizeof f); hal.gnss->write(f, (int)n); // GNSS has no power switch

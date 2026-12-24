@@ -201,7 +201,7 @@ After a hardware change run `python3 tools/gen_pins.py`. Do not edit `pins.h` by
 
 ## Status and known limitations
 
-The logic, UI and protocol are tested on the host (94 firmware tests, 7 sled tests, 125 states rendered in each of the four faces) and the device firmware builds in CI. **Nothing here has run on the real boards yet.** Follow [docs/BRINGUP.md](docs/BRINGUP.md) for first power-on; [docs/TODO.md](docs/TODO.md) lists what needs hardware to confirm.
+The logic, UI and protocol are tested on the host (106 firmware tests, 7 sled tests, 139 states rendered in each of the four faces) and the device firmware builds in CI. **Nothing here has run on the real boards yet.** Follow [docs/BRINGUP.md](docs/BRINGUP.md) for first power-on; [docs/TODO.md](docs/TODO.md) lists what needs hardware to confirm.
 
 - The display driver assumes a CO5300 controller at 368 x 448 with a 16-column offset. The offset is not confirmed yet.
 - The Sweep detector is broadband and uncalibrated until the constants in the sled sketch are set against a known source.

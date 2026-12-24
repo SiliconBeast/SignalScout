@@ -31,6 +31,7 @@ class Ui {
   void back(); void home(); void swap(uint8_t page, int32_t arg = 0); void go(uint8_t page, int32_t arg);
   void sideways(int d, uint32_t now); void compose(uint32_t now); void overlay(uint32_t now); void rules(uint32_t now); void device(uint32_t now);
   void notify(uint8_t icon, uint8_t prio, const char* big, const char* small, uint8_t page, int32_t arg, uint32_t now, bool full = false); void miss(uint8_t icon, const char* big, const char* small, uint8_t page, int32_t arg, uint32_t now); void unmiss(uint8_t page);
+  void bye(uint8_t why) { ban_.on = false; asleep_ = false; bye_done_ = false; open(P_BYE, why); }
   void cmd(CmdType t, int32_t a = 0, const char* text = nullptr); void save(const Settings& s); void buzz(uint8_t e) { cmd(CMD_HAPTIC, e); }
   void sending(uint8_t kind, uint16_t to, const char* text); bool stays_on() const; float ease(int slot, float want, float rate, bool angle = false);
   Bus& bus_; gfx::Screen screen_; Hits hits_;
@@ -39,7 +40,7 @@ class Ui {
   bool sos_was_ = false, sos_over_ = false, sos_from_ = false; uint8_t osel_ = 0, olayout_ = 255;
   struct { bool on; uint8_t icon, page, tone, prio; int32_t arg; char big[34], small[64]; uint32_t t, t_a; } ban_{};
   uint32_t t_tool_[gfx::IC_COUNT] = {0}; Missed missed_[8]; int n_missed_ = 0;
-  uint8_t torch_ = 100; bool torch_red_ = false, share_code_ = false, tried_update_ = false, warned20_ = false, warned5_ = false, warned_radio_ = false; uint32_t t_radio_bad_ = 0; char told_version_[16] = {0};
+  uint8_t torch_ = 100; bool torch_red_ = false, share_code_ = false, tried_update_ = false, warned20_ = false, warned5_ = false, warned_radio_ = false; uint32_t t_radio_bad_ = 0, t_empty_ = 0, t_over_ = 0; bool bye_done_ = false; char told_version_[16] = {0};
   char there_[16] = {0}; float there_m_ = 0; uint32_t there_took_ = 0; int mode_ = -1, bright_ = -2;
   struct { bool set; float v; uint32_t t; } ease_[6] = {}; 
   struct { bool down, moved, eaten; int x0, y0, x, y, yref; uint32_t t; } fin_{};

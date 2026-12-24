@@ -26,6 +26,8 @@ Nothing in this firmware has run on the boards yet. The host tests cover the log
 | F18 | Station + passive scan + BLE + hotspot coexist (radio time-sharing) | `net_device.cpp`, `hal_device.cpp` | 10 |
 | F19 | HTTPS to Open-Meteo and GitHub with the ESP-IDF CA bundle; GitHub release redirects followed during OTA | `net_device.cpp` | 10 |
 | F20 | Rollback: a new image stays "pending verify" until 30 s of UI, and the bootloader reverts a crash-looping image | `main.cpp`, `net_device.cpp` | 10 |
+| F21 | A crash is told apart from a normal start (`esp_reset_reason`), and an SOS that was on goes on after it | `hal_device.cpp`, `services.cpp` | 8 |
+| F22 | Empty battery: 3.3 V under load is the right point to switch off, and it does not trigger early during a radio burst | `ui.cpp` | 5 |
 
 ## Not implemented
 

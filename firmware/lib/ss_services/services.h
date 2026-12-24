@@ -129,7 +129,7 @@ class StoreSvc { // settings, places and names inside the device; CSV logs on th
  private:
   void load(); void load_places(char* text); void load_names(char* text); void save_names(); void save_last(uint32_t now); void name_place(int i, const char* want); void publish_names(uint32_t now); void saved(uint32_t now, uint8_t result, int index);
   struct { uint16_t id; bool mine; char name[16]; } names_[MAX_NAMES]; int n_names_ = 0; bool imported_ = false;
-  int32_t s_lat_ = 0, s_lon_ = 0; uint32_t t_last_ = 0, t_logev_ = 0; uint16_t lines_[3] = {0, 0, 0}, lines_pub_ = 0;
+  int32_t s_lat_ = 0, s_lon_ = 0; uint32_t t_last_ = 0, t_logev_ = 0; uint16_t lines_[3] = {0, 0, 0}, lines_pub_ = 0; uint8_t fails_ = 0; bool stuck_ = false; void publish_log(uint32_t now);
   void save_settings(); void save_waypoints(); void publish_waypoints(uint32_t now); void publish_settings(uint32_t now);
   Bus& bus_; Hal& hal_; Shared& sh_; SsQueue<LogLine>& log_;
   bool loaded_ = false, mounted_ = false; uint32_t t_mount_ = 0;
@@ -144,12 +144,12 @@ class NetSvc { // Wi-Fi join, clock sync, forecast, updates, web console hotspot
   static const uint32_t JOIN_TIMEOUT_MS = 12000, RETRY_MS = 120000, WX_PERIOD_MS = 30 * 60000, OTA_PERIOD_MS = 24 * 3600000u;
   static int load_networks(const char* text, char ssid[][33], char pass[][64], int max);
  private:
-  void load_known(); void add_network(const char* line); void begin_join(uint32_t now, bool on);
+  void load_known(); void add_network(const char* line); void forget_network(int k); void write_known(int skip, const char* first); void publish_known(uint32_t now); void begin_join(uint32_t now, bool on);
   uint32_t rev_ = 0; bool loaded_ = false;
   void publish(uint32_t now); void ota_status(uint32_t now, uint8_t st, uint8_t prog = 0);
   void fetch_weather(uint32_t now); void check_update(uint32_t now);
   Bus& bus_; Hal& hal_; Shared& sh_;
-  bool want_ = false, ap_ = false, synced_ = false; uint8_t state_ = NET_OFF, last_pub_ = 255; int try_ = 0, n_nets_ = 0;
+  bool want_ = false, ap_ = false, ap_failed_ = false, synced_ = false; uint8_t state_ = NET_OFF, last_pub_ = 255; int try_ = 0, n_nets_ = 0;
   uint32_t t_join_ = 0, t_retry_ = 0, t_pub_ = 0, t_wx_ = 0, t_ota_ = 0; bool wx_due_ = true, ota_due_ = true;
   char ssid_[4][33], pass_[4][64], ap_ssid_[20] = {0}, ap_pass_[12] = {0};
   ota::Manifest man_{}; OtaStatus ota_{}; bool installing_ = false;

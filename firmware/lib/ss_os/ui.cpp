@@ -1,4 +1,5 @@
 #include "face.h"
+#include "board.h"
 #include "correlate.h"
 #include <math.h>
 #include <stdlib.h>
@@ -25,7 +26,7 @@ void Ui::swap(uint8_t page, int32_t arg) { if (top_ < 1) open(page, arg); else g
 void Ui::home() { top_ = -1; open(P_HOME); lit_ = false; ban_.on = false; }
 void Ui::back() { if (top_ > 0) { if (st_[top_].page == P_FIND) cmd(CMD_FIND, 0); top_--; st_[top_].opened = st_[top_].page == P_HOME ? now_ - 5000 : now_; for (auto& e : ease_) e.set = false; } else home(); }
 bool Ui::stays_on() const {
-  switch (page()) { case P_AIR: case P_NET: case P_CHAN: case P_BT: case P_BLE: case P_FIND: case P_SWEEP: case P_LEVEL: case P_TORCH: return true;
+  switch (page()) { case P_AIR: case P_NET: case P_CHAN: case P_BT: case P_BLE: case P_FIND: case P_SWEEP: case P_LEVEL: case P_TORCH: case P_BYE: return true;
     case P_UPDATE: return vm.ota.state == OTA_DOWNLOADING || vm.ota.state == OTA_VERIFYING; case P_SHARE: return vm.wifi.ap; default: return false; }
 }
 void Ui::wake(uint32_t now) { t_used_ = now; if (!asleep_) return; asleep_ = false; t_nap_ = 0; if (now - t_slept_ > 120000) home(); else if (page() == P_HOME) st_[top_].opened = now; }
@@ -40,7 +41,7 @@ void Ui::miss(uint8_t icon, const char* big, const char* small, uint8_t pg, int3
 void Ui::unmiss(uint8_t pg) { int o = 0; for (int i = 0; i < n_missed_; i++) if (missed_[i].page != pg) missed_[o++] = missed_[i]; n_missed_ = o; }
 // One banner per tool every 45 s. Nothing covers your own SOS; with the torch on it only buzzes.
 void Ui::notify(uint8_t icon, uint8_t prio, const char* big, const char* small, uint8_t pg, int32_t arg, uint32_t now, bool full) {
-  bool quiet = vm.sos || locked_ || (page() == P_TORCH && !asleep_) || !ready_ || !vm.s.setup_done;
+  bool quiet = vm.sos || locked_ || (page() == P_TORCH && !asleep_) || page() == P_BYE || !ready_ || !vm.s.setup_done;
   if (!vm.sos && prio >= PR_SIGNAL) buzz(prio >= PR_MESSAGE ? HAP_DOUBLE : HAP_CLICK);
   if (quiet) { miss(icon, big, small, pg, arg, now); return; }
   if (full && (asleep_ || page() == P_HOME || prio == PR_BATTERY)) { bool nap = asleep_; uint32_t s = t_slept_; asleep_ = false; if (nap && now - s > 120000) home(); open(pg, arg); ban_.on = false; t_used_ = now; t_nap_ = nap ? now + 10000 : 0; if (pg == P_ALERT) miss(icon, big, small, P_MESH, 0, now); return; }
@@ -54,15 +55,18 @@ void Ui::notify(uint8_t icon, uint8_t prio, const char* big, const char* small, 
 
 // ---------------------------------------------------------------- events
 void Ui::event(const Event& e, uint32_t now) {
-  bool sled = vm.sled, card = vm.card, known = vm.storage_known, sos = vm.sos; int16_t tz = vm.s.tz_min; char w[64], b[34];
+  bool sled = vm.sled, card = vm.card, known = vm.storage_known, sos = vm.sos; int16_t tz = vm.s.tz_min; uint8_t was_face = vm.s.face; bool stuck = vm.card_stuck; char w[64], b[34];
   if (e.type == EV_KEY) { keys(e, now); return; }
   vm.apply(e);
   switch (e.type) {
-    case EV_SETTINGS: if (!ready_) { ready_ = true; home(); if (!vm.s.setup_done) open(P_USE); else if (vm.faults & ~(uint32_t)F_SD) open(P_FAULT); } break;
+    case EV_SETTINGS: if (page() == P_FACE && ready_ && vm.s.face != was_face) st_[top_].arg = 0; // someone chose another one: show that
+      if (!ready_) { ready_ = true; home(); if (!vm.s.setup_done) open(P_USE); else if (vm.faults & ~(uint32_t)F_SD) open(P_FAULT); } break;
     case EV_TIME: if (e.u.time.tz_min != tz) { Settings s = vm.s; save(s); } break;
-    case EV_SOS: if (sos != vm.sos) { ban_.on = false; asleep_ = false; t_used_ = now; if (vm.sos) { sos_over_ = false; } else { sos_over_ = true; osel_ = 0; home(); } } break;
+    case EV_SOS: if (sos != vm.sos) { ban_.on = false; asleep_ = false; t_used_ = now; if (vm.sos) { sos_over_ = false; } else { sos_over_ = true; t_over_ = now; osel_ = 0; home(); } } break;
     case EV_SLED: if (vm.sled != sled && now - t_boot_ > 6000 && page() != P_SWEEP) { if (vm.sled) notify(IC_SWEEP, PR_INFO, "Sled attached", "Sweep is ready", P_SWEEP, 0, now); } break;
     case EV_STORAGE: if (known && card && !vm.card && vm.s.logging) notify(IC_SHARE, PR_SIGNAL, "Card is out", "Logging has stopped", P_NOCARD, 0, now); break;
+    case EV_LOG: if (vm.card_stuck && !stuck && vm.s.logging) notify(IC_SHARE, PR_SIGNAL, "Card takes no more", "Logging has stopped", P_NOCARD, 0, now); break;
+    case EV_CRASHED: miss(IC_SETUP, "It restarted by itself", "Nothing was lost", P_CRASHED, 0, now); if (ready_ && vm.s.setup_done && !vm.sos) open(P_CRASHED); break;
     case EV_FAULTS: if (vm.faults & ~(uint32_t)F_SD) { miss(IC_SETUP, "A part is silent", "See what will not work", P_FAULT, 0, now); if (vm.s.setup_done && ready_) open(P_FAULT); } break; // before the settings arrive: see above
     case EV_SAVED: if (vm.saved_result == 0) { buzz(HAP_DOUBLE); unmiss(P_NOSAVE); if (page() == P_NOSAVE || page() == P_HOLD) swap(P_NAME, -1); else open(P_NAME, -1); } else if (page() == P_NOSAVE) swap(P_NOSAVE, vm.saved_result); else open(P_NOSAVE, vm.saved_result); break;
     case EV_BLE_END: { const Seen<BleDev>* q = vm.newest_fresh(); if (q && q->t_first == e.t_ms && page() != P_BT && page() != P_BLE && page() != P_FIND) { put(b, "%s", "New nearby"); put(w, "%s, %d dBm", q->d.name[0] ? q->d.name : "Unnamed device", q->d.rssi); notify(IC_BT, PR_SIGNAL, b, w, P_BT, 0, now); } break; }
@@ -70,6 +74,7 @@ void Ui::event(const Event& e, uint32_t now) {
       if (vm.ota.state == OTA_AVAILABLE && strcmp(told_version_, vm.ota.version)) { put(told_version_, "%s", vm.ota.version); if (page() != P_UPDATE) { put(b, "SignalOS %s", vm.ota.version); notify(IC_UPDATE, PR_UPDATE, b, "Ready to download", P_UPDATE, 0, now); } }
       else if (vm.ota.state == OTA_READY && page() != P_UPDATE) notify(IC_UPDATE, PR_UPDATE, "Update is ready", "Restart when you like", P_UPDATE, 0, now);
       else if (vm.ota.state == OTA_WENT_BACK) { if (ready_ && vm.s.setup_done) open(P_UPDATE); else miss(IC_UPDATE, "Went back", "The new version did not start", P_UPDATE, 0, now); }
+      else if (vm.ota.state == OTA_UPDATED) { if (ready_ && vm.s.setup_done) open(P_UPDATE); else miss(IC_UPDATE, "SignalOS " SS_FW_VERSION, "The update worked", P_UPDATE, 0, now); }
       break;
     case EV_SENT:
       if (e.u.sent.kind == mesh::SOS) { if (e.u.sent.state == SENT_OK) buzz(HAP_DOUBLE); break; }
@@ -109,6 +114,11 @@ void Ui::rules(uint32_t now) {
     else if (p.pct <= 5 && !warned5_) { warned5_ = warned20_ = true; put(b, "%d%% left", (int)lroundf(p.pct)); notify(IC_POWER, PR_BATTERY, b, "Plug it in", P_DYING, 0, now, true); }
     else if (p.pct <= 20 && !warned20_ && !asleep_) { warned20_ = true; put(b, "%d%% left", (int)lroundf(p.pct)); if (page() == P_HOME && !ban_.on) open(P_LOW); else notify(IC_POWER, PR_ARRIVAL, b, "Save power or plug in", P_LOW, 0, now); }
   }
+  bool empty = vm.have_power && p.gauge_ok && !p.usb && p.pct < 1 && p.volts < 3.3f && !vm.sos; if (!empty) t_empty_ = 0; else if (!t_empty_) t_empty_ = now ? now : 1;
+  if (empty && now - t_empty_ > 20000 && page() != P_BYE && ready_) bye(BYE_EMPTY); // better than stopping in the middle of something
+  if (page() == P_BYE && !vm.sos) { uint32_t t = now - st_[top_].opened; int why = st_[top_].arg;
+    if (vm.friend_sos(false) && !bye_done_ && why != BYE_EMPTY) home(); // somebody needs you: stay on
+    else if (!bye_done_ && t >= (why == BYE_EMPTY ? 3000u : 1100u)) { bye_done_ = true; if (why == BYE_RESTART) cmd(CMD_OTA, 2); else cmd(why == BYE_ERASE ? CMD_ERASE : CMD_SLEEP); } else if (t > 8000) home(); }
   bool bad = vm.lora.node_id && !vm.lora.ok && !vm.lora.asleep; if (!bad) { t_radio_bad_ = 0; warned_radio_ = false; vm.faults &= ~(uint32_t)F_RADIO; } else if (!t_radio_bad_) t_radio_bad_ = now;
   if (bad && !warned_radio_ && now - t_radio_bad_ > 12000 && ready_) { warned_radio_ = true; vm.faults |= F_RADIO; notify(IC_MESH, PR_SIGNAL, "Radio is silent", "SOS cannot go out", P_FAULT, 0, now); }
   if (ban_.on && now - ban_.t >= BANNER_MS) { ban_.on = false; miss(ban_.icon, ban_.big, ban_.small, ban_.page, ban_.arg, now); }
@@ -137,7 +147,7 @@ void Ui::act(uint8_t a, int32_t g, uint32_t now, int x) {
   Settings s = vm.s; uint16_t to = (uint16_t)g;
   switch (a) {
     case A_NONE: break;
-    case A_OPEN: { uint8_t p = (uint8_t)(g & 0xFF); int32_t q = g >> 8; if (p == P_NET && q < vm.n_net) { const WifiAp& w = vm.net_[q].d; vm.aim_find(1, w.bssid, w.channel, w.ssid[0] ? w.ssid : "Hidden network"); } if (p == P_BLE && q < vm.n_ble) { const BleDev& d = vm.ble_[q].d; vm.aim_find(2, d.addr, 0, d.name[0] ? d.name : "Unnamed"); } if (page() == P_MISSED) { for (int i = 0; i < n_missed_; i++) if (open_arg(missed_[i].page, missed_[i].arg) == g) { for (int k = i; k < n_missed_ - 1; k++) missed_[k] = missed_[k + 1]; n_missed_--; break; } } if (page() == P_HOLD || page() == P_ALERT) swap(p, q); else open(p, q); break; }
+    case A_OPEN: { uint8_t p = (uint8_t)(g & 0xFF); int32_t q = g >> 8; if (p == P_NET && q < vm.n_net) { const WifiAp& w = vm.net_[q].d; vm.aim_find(1, w.bssid, w.channel, w.ssid[0] ? w.ssid : "Hidden"); } if (p == P_BLE && q < vm.n_ble) { const BleDev& d = vm.ble_[q].d; vm.aim_find(2, d.addr, 0, d.name[0] ? d.name : "Unnamed"); } if (page() == P_MISSED) { for (int i = 0; i < n_missed_; i++) if (open_arg(missed_[i].page, missed_[i].arg) == g) { for (int k = i; k < n_missed_ - 1; k++) missed_[k] = missed_[k + 1]; n_missed_--; break; } } if (page() == P_HOLD || page() == P_ALERT) swap(p, q); else open(p, q); break; }
     case A_SWAP: swap((uint8_t)g); break;
     case A_BACK: back(); break;
     case A_HOME: home(); break;
@@ -148,7 +158,9 @@ void Ui::act(uint8_t a, int32_t g, uint32_t now, int x) {
     case A_TOGGLE: if (g == S_HOTSPOT) { share_code_ = false; cmd(CMD_HOTSPOT, vm.wifi.ap ? 0 : 1); if (!vm.wifi.ap) open(P_SHARE); } else if (g == S_TORCH) { torch_red_ = false; open(P_TORCH); } else if (step_setting(s, (uint8_t)g, 1)) save(s); break;
     case A_SAVE: cmd(CMD_WP_SAVE); break;
     case A_RENAME: { int k = g >> 8; cmd(CMD_WP_RENAME, g & 0xFF, k >= 100 ? vm.s.label[(k - 100) & 1] : NAMES[k % N_NAMES]); back(); if (page() == P_PLACE) back(); break; }
-    case A_DELETE: cmd(CMD_WP_DELETE, g); buzz(HAP_DOUBLE); if (page() == P_THERE) home(); else back(); break;
+    case A_DELETE: cmd(CMD_WP_DELETE, g); buzz(HAP_DOUBLE); if (page() == P_SURE) back(); if (page() == P_THERE) home(); else if (page() == P_PLACE) back(); break;
+    case A_FORGET: cmd(CMD_WIFI_FORGET, g); buzz(HAP_DOUBLE); back(); break;
+    case A_ERASE: if (!vm.sos) bye(BYE_ERASE); break;
     case A_GO_PLACE: vm.go_place(g); swap(P_GO); break;
     case A_LAST_PLACE: vm.go_place(vm.n_wp - 1); swap(P_GO); break;
     case A_GO_FRIEND: { Friend* f = vm.find_friend(to); if (f) f->sos_put_aside = true; vm.go_friend(to); if (page() == P_PERSON) swap(P_GO); else open(P_GO); break; }
@@ -168,9 +180,9 @@ void Ui::act(uint8_t a, int32_t g, uint32_t now, int x) {
     case A_ZERO: cmd(CMD_LEVEL_ZERO); if (page() == P_HOLD) swap(P_LEVEL); break;
     case A_TORCH_RED: torch_red_ = g ? true : !torch_red_; if (page() == P_HOLD) { swap(P_TORCH); torch_red_ = true; } break;
     case A_HOTSPOT: if (g == 2) { share_code_ = true; break; } share_code_ = false; cmd(CMD_HOTSPOT, g); if (page() == P_HOLD) swap(P_SHARE); break;
-    case A_OTA: if (g == 0) { tried_update_ = true; if (page() == P_HOLD) swap(P_UPDATE); } cmd(CMD_OTA, g); break;
+    case A_OTA: if (g == 2) { if (!vm.sos) bye(BYE_RESTART); break; } if (g == 0) { tried_update_ = true; if (page() == P_HOLD) swap(P_UPDATE); } cmd(CMD_OTA, g); break;
     case A_SAVER: s.saver = true; save(s); home(); break;
-    case A_SLEEP: cmd(CMD_SLEEP); break;
+    case A_SLEEP: if (!vm.sos) bye(BYE_OFF); break;
     case A_COMING: cmd(CMD_COMING, to); { Friend* f = vm.find_friend(to); if (f) f->sos_put_aside = true; } open(P_PERSON, to); break;
     case A_PUT_ASIDE: { Friend* f = vm.find_friend(to); if (f) f->sos_put_aside = true; break; }
     case A_SOS_AGAIN: if (g) { sos_over_ = false; cmd(CMD_SOS, 1); } else { sos_over_ = false; home(); } break;
@@ -204,7 +216,7 @@ void Ui::repeat(uint32_t now) {
   else if ((held_ & (KEY_UP | KEY_DOWN)) && now >= t_rep_) { t_rep_ = now + 130; press(held_, now); }
 }
 void Ui::hold(uint16_t k, uint32_t now) {
-  t_used_ = now; if (vm.sos || overlay_layout(view.layout) || !vm.s.setup_done) return;
+  t_used_ = now; if (vm.sos || page() == P_BYE || overlay_layout(view.layout) || !vm.s.setup_done) return;
   buzz(HAP_DOUBLE); if (k & KEY_B) { if (page() == P_FIND) cmd(CMD_FIND, 0); home(); return; }
   int t = -1; const Item* i = view.sel < view.n ? &view.it[view.sel] : nullptr;
   if (page() == P_TOOLS) t = view.sel; else if (page() == P_HOME && i && i->act == A_OPEN) t = tool_of((uint8_t)(i->arg & 0xFF)); else t = tool_of(page());
@@ -218,7 +230,7 @@ void Ui::press(uint16_t k, uint32_t now) {
     else if (k & (KEY_B | KEY_SIDE)) { if (view.layout == L_SOSOVER) act(A_SOS_AGAIN, 0, now); else act(A_PUT_ASIDE, (int32_t)view.age, now); }
     return;
   }
-  if (!ready_) return;
+  if (!ready_ || page() == P_BYE) return;
   if (ban_.on && now >= ban_.t_a) { if (k & KEY_A) { ban_.on = false; act(A_OPEN, open_arg(ban_.page, ban_.arg), now); return; } if (k & KEY_B) { ban_.on = false; miss(ban_.icon, ban_.big, ban_.small, ban_.page, ban_.arg, now); return; } }
   if (k & KEY_A) { act_item(view.sel, now); return; }
   if (!vm.s.setup_done) { if (k & (KEY_UP | KEY_DOWN)) sideways(k & KEY_UP ? -2 : 2, now); return; }
@@ -258,7 +270,7 @@ void Ui::touch(int x, int y, bool down, uint32_t now) {
   if (down && !fin_.down) { fin_ = {true, false, false, x, y, x, y, y, now}; if (locked_) { t_locked_note_ = now; fin_.eaten = true; } else if (asleep_) { wake(now); fin_.eaten = true; } t_used_ = now; t_nap_ = 0; return; }
   if (down) {
     fin_.x = x; fin_.y = y; t_used_ = locked_ ? t_used_ : now; if (abs(x - fin_.x0) > 14 || abs(y - fin_.y0) > 14) fin_.moved = true;
-    if (fin_.eaten || !fin_.moved || vm.sos || fin_.y0 < 60 || fin_.y0 > H - 60 || fin_.x0 < 24 || !ready_ || overlay_layout(view.layout)) return;
+    if (fin_.eaten || !fin_.moved || vm.sos || fin_.y0 < 60 || fin_.y0 > H - 60 || fin_.x0 < 24 || !ready_ || page() == P_BYE || overlay_layout(view.layout)) return;
     if (view.layout == L_TORCH) { int t = torch_ + (fin_.yref - y) / 3; if (abs(fin_.yref - y) >= 3) { torch_ = (uint8_t)(t < 10 ? 10 : t > 100 ? 100 : t); fin_.yref = y; } return; }
     if (view.layout == L_QUICK) { if (fin_.moved) for (int i = 0; i < hits_.n; i++) { const Hit& h = hits_.h[i]; if (h.item == 8 && h.r.w > 300 && fin_.y0 >= h.r.y && fin_.y0 < h.r.y + h.r.h) act(A_STEP, S_BRIGHT, now, x); } return; }
     while (abs(y - fin_.yref) >= 52) { int dir = y < fin_.yref ? 1 : -1; fin_.yref -= dir * 52; if ((page() != P_HOME || face_ != FACE_HOIST) && view.layout != L_TILES && view.layout != L_ROWS && view.layout != L_SAY) { sideways(dir * 2, now); compose(now); } }
@@ -267,7 +279,7 @@ void Ui::touch(int x, int y, bool down, uint32_t now) {
   if (!fin_.down) return;
   fin_.down = false; if (fin_.eaten) return; int dx = fin_.x - fin_.x0, dy = fin_.y - fin_.y0;
   if (vm.sos) { if (!fin_.moved && fin_.y0 > 380 && fin_.x0 > 230) press(KEY_A, now); return; }
-  if (!ready_) return;
+  if (!ready_ || (page() == P_BYE && !overlay_layout(view.layout))) return;
   if (fin_.moved) {
     if (overlay_layout(view.layout) || !vm.s.setup_done) return;
     if (ban_.on && dy < -20 && fin_.y0 < 130) { ban_.on = false; miss(ban_.icon, ban_.big, ban_.small, ban_.page, ban_.arg, now); return; }
@@ -292,7 +304,7 @@ void Ui::overlay(uint32_t now) { // SOS, start-up and the dim clock sit above ev
     o.reset(L_SOSHOLD); float f = (float)(now - t_sos_press_) / 2000.0f; o.level = f > 1 ? 1 : f; bool stop = vm.sos; put(o.big, "%s", stop ? "Keep holding to stop" : f < 0.55f ? "Keep holding" : "Keep holding for 1 more second"); put(o.small, "%s", stop ? "Let go to keep sending" : "Let go to cancel"); return;
   }
   if (vm.sos) {
-    o.reset(L_SOS); int who = -1, com = -1; for (int i = 0; i < vm.n_heard; i++) { who = i; if (vm.coming[i]) com = i; } if (com >= 0) who = com;
+    o.reset(L_SOS); o.age = still ? 60000 : now - vm.t_sos; int who = -1, com = -1; for (int i = 0; i < vm.n_heard; i++) { who = i; if (vm.coming[i]) com = i; } if (com >= 0) who = com;
     put(o.hint, "%s", "Hold SOS 2 s to stop"); put(o.right, "%s", vm.muted ? "A: sound" : "A: mute"); if (!vm.s.siren) o.right[0] = 0;
     if (!vm.lora.ok) { put(o.big, "%s", "The radio is not answering"); put(o.body, "%s", "Nobody gets this yet. Trying again every 5 seconds. Make noise and light."); return; }
     if (who >= 0) {
@@ -305,7 +317,7 @@ void Ui::overlay(uint32_t now) { // SOS, start-up and the dim clock sit above ev
     else { put(o.big, "%s", "Sending, but without a place"); put(o.body, "%s", "GPS has not found you yet. Go to open sky if you can. It adds your place by itself."); }
     return;
   }
-  if (sos_over_) { o.reset(L_SOSOVER); put(o.big, "%s", "Stopped"); put(o.body, "%s", "Everyone in range is being told you are OK."); o.add("Done", A_SOS_AGAIN, 0); o.add("I still need help", A_SOS_AGAIN, 1); o.sel = osel_ < o.n ? osel_ : 0; return; }
+  if (sos_over_) { o.reset(L_SOSOVER); o.age = still ? 60000 : now - t_over_; put(o.big, "%s", "Stopped"); put(o.body, "%s", "Everyone in range is being told you are OK."); o.add("Done", A_SOS_AGAIN, 0); o.add("I still need help", A_SOS_AGAIN, 1); o.sel = osel_ < o.n ? osel_ : 0; return; }
   if (const Friend* f = vm.friend_sos(false)) {
     o.reset(L_SOSFRIEND); char d[16]; const char* n = vm.who(f->id); put(o.big, "%s needs help", n); o.age = f->id; // age carries the friend here
     if (f->has_pos && vm.have_pos) { float g = vm.bearing_to(f->lat, f->lon); put(o.num, "%s", fmt_dist(vm, vm.dist_to(f->lat, f->lon), d, sizeof d)); put(o.small, "%s, %s", wind_word(g), f->live || f->pos_age_known ? fmt_ago(now, f->t_pos, d, sizeof d) : "some time ago"); o.aimed = true; o.deg = vm.moving() ? g - vm.heading : g; put(o.hint, "%s", vm.moving() ? "" : "North is up"); }
@@ -314,7 +326,7 @@ void Ui::overlay(uint32_t now) { // SOS, start-up and the dim clock sit above ev
     if (olayout_ != L_SOSFRIEND) osel_ = 0;
     o.sel = osel_ < o.n ? osel_ : 0; return;
   }
-  if (!ready_ || now - t_boot_ < 1500) { o.reset(L_BOOT); o.age = now - t_boot_; return; }
+  if (!ready_ || now - t_boot_ < 1500) { if (!ready_ && now - t_boot_ < 400) { o.reset(L_BLANK); return; } o.reset(L_BOOT); o.age = now - t_boot_; put(o.big, "%s", "SignalOS"); put(o.small, "%s", "for Signal Scout"); return; } // which face to wear is not known at once
   if (!asleep_) return;
   if (!vm.s.aod && !(locked_ && now - t_locked_note_ < 4000)) { o.reset(L_BLANK); return; }
   Ctx c{vm, missed_, n_missed_, torch_, torch_red_, tried_update_, 255, 0, share_code_, face_, 0, "", 0}; o.reset(L_DIM); fmt_clock(vm, now, o.num, sizeof o.num); fmt_date(vm, o.small, sizeof o.small); if (vm.have_power && vm.power.gauge_ok) put(o.right, "%d%%", (int)lroundf(vm.power.pct));
@@ -331,6 +343,7 @@ void Ui::compose(uint32_t now) {
   if (p.key && (p.sel >= o.n || o.it[p.sel].key != p.key)) { int k = -1; for (int i = 0; i < o.n; i++) if (o.it[i].key == p.key) k = i; if (k >= 0) p.sel = (int16_t)k; else p.key = p.sel < o.n ? o.it[p.sel].key : 0; }
   if (p.sel >= o.n) p.sel = o.n ? (int16_t)(o.n - 1) : 0;
   o.sel = (uint8_t)p.sel; o.lit = p.page != P_HOME || lit_; o.age = still ? 60000 : now - p.opened; o.page = p.page;
+  if (o.layout == L_BYE && still) o.age = 0;
   if (o.layout == L_FACES) { build(P_HOME, 0, c, home_view_); home_view_.age = 60000; }
   if (o.layout == L_GO) o.deg = ease(0, o.deg, 6, true);
   if (o.layout == L_SWEEP) o.level = ease(1, o.level, 9);

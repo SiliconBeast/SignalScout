@@ -23,7 +23,9 @@ The interface of Signal Scout. Everything in it is drawn for this product: icons
 
 ![Hoist](screenshots/073_places.png) ![Sentence](screenshots/sentence/073_places.png) ![Traces](screenshots/traces/073_places.png) ![Ember](screenshots/ember/073_places.png)
 
-All four show the same screens with the same data, and the buttons do the same things. Start-up, the first question, choosing a face and SOS look the same everywhere.
+All four show the same screens with the same data, and the buttons do the same things. That includes start-up, the first question, SOS and switching off. SOS is red and says the same words in every one.
+
+![Hoist](screenshots/161_sos.png) ![Sentence](screenshots/sentence/161_sos.png) ![Traces](screenshots/traces/161_sos.png) ![Ember](screenshots/ember/161_sos.png)
 
 Choose a face at first start or in Setup > Face: Left and Right show each one on your own Home, A uses it. "By itself" switches for you: most of the day, on known Wi-Fi, out walking without Wi-Fi, and after dark (from the sun where you are). It only changes while the screen is dimmed, never while you use it.
 
@@ -78,16 +80,26 @@ Share starts a hotspot `SignalScout-XXXX` and shows a code to join it. `http://1
 
 `settings.txt`, `waypoints.csv` and `wifi.txt` from firmware 1.1 are read from the card once.
 
+Setup > Wi-Fi > Known networks forgets a network. Setup > About > Erase everything clears all of the left column and starts like new; the card is not touched. Deleting a place asks first.
+
+## Switching off, and when something goes wrong
+
+- Turn off shows a short goodbye before the power goes. A friend's SOS in that second keeps it on. Nothing switches off or restarts during your own SOS.
+- Battery empty (under 1 % and under 3.3 V for 20 s): it says so and switches off by itself. With SOS on it keeps sending until the end.
+- If it crashes it starts again and says so. An SOS that was on goes on by itself; after a normal start it does not.
+- A card that is full or broken, a hotspot that does not start and parts that do not answer each have their own message.
+
 ## Updates
 
 1. Each release publishes `firmware.bin` and `manifest.json`.
 2. The device fetches the manifest over TLS and offers the update if it is newer and the running version is at least `min_version`.
 3. The download goes to the spare slot. Size and SHA-256 are checked, then ESP-IDF validates the image.
 4. If the new version does not run for 30 s, the bootloader goes back to the old one and SignalOS says so. Holding B at power-on goes back by hand.
-5. Nothing installs or restarts during SOS.
+5. Nothing installs or restarts during SOS, and downloading needs 15 % battery or a cable.
+6. After an update it says once that the new version is on.
 
 ## How it is built
 
-`Event`s from the services go into a model (`vm`), the model into a `View` (what a screen says and does, `screens.cpp`), and a face draws the `View` (`hoist.cpp`, `sentence.cpp`, `traces.cpp`, `ember.cpp`; `shared.cpp` has what looks the same in all of them). `ui.cpp` handles buttons, touch, interruptions and sleep. A new face is one more function that draws a `View`, plus a line in `draw_face`.
+`Event`s from the services go into a model (`vm`), the model into a `View` (what a screen says and does, `screens.cpp`), and a face draws the `View` (`hoist.cpp`, `sentence.cpp`, `traces.cpp`, `ember.cpp`; `shared.cpp` has what they share, such as fitting words). `ui.cpp` handles buttons, touch, interruptions and sleep. A new face is one more function that draws a `View`, plus a line in `draw_face`.
 
 The renderer (`ss_gfx`) keeps a list of shapes and words. Each frame it compares the list with the last one and redraws only what changed, in 40-row bands. Letters, numerals and icons are outlines filled at any size, about 260 KB for everything; there are no bitmaps and no widget library. Regenerate them with `tools/gen_outlines.py`.
