@@ -70,6 +70,8 @@ jobs:
       - name: Build
         working-directory: firmware
         run: pio run -e device
+      - name: Install image
+        run: python3 tools/make_image.py firmware/.pio/build/device firmware/.pio/build/device/image
       - uses: actions/upload-artifact@v7
         with:
           name: firmware
@@ -77,3 +79,4 @@ jobs:
             firmware/.pio/build/device/firmware.bin
             firmware/.pio/build/device/bootloader.bin
             firmware/.pio/build/device/partitions.bin
+            firmware/.pio/build/device/image/*.bin

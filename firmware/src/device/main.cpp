@@ -34,7 +34,7 @@ void setup() {
   Serial.begin(115200);
   uint32_t faults = dev::hal_begin(hal);
   Serial.printf("SignalOS %s  boot faults: 0x%02lX\n", SS_FW_VERSION, (unsigned long)faults);
-  dev::ota_boot_check((hal.buttons->read() & KEY_B) != 0); // B held at power-on: previous firmware
+  dev::ota_boot_check(*hal.buttons); // B held for 3 s at power-on: previous firmware
 
   bus = new Bus();
   svc = new Services(*bus, hal);

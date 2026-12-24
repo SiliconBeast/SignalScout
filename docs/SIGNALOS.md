@@ -89,12 +89,32 @@ Setup > Wi-Fi > Known networks forgets a network. Setup > About > Erase everythi
 - If it crashes it starts again and says so. An SOS that was on goes on by itself; after a normal start it does not.
 - A card that is full or broken, a hotspot that does not start and parts that do not answer each have their own message.
 
+## Loading it
+
+SignalOS is the whole software of the base board: FreeRTOS, the drivers, the services, the interface and the updater are one program. There is nothing else to install on it.
+
+| | File | How | Keeps your data |
+|---|---|---|---|
+| First time, or a bricked board | `signalos-<version>-install.bin` | USB-C, written to address 0 | no |
+| Every version after that | `firmware.bin` | by itself over Wi-Fi, or from the phone page in Share | yes |
+
+The install file holds the bootloader, the partition table and SignalOS. Write it with `esptool.py --chip esp32s3 write_flash 0x0 signalos-<version>-install.bin`, or in Chrome or Edge at <https://espressif.github.io/esptool-js/> with flash address `0x0`. If the board does not show up, hold BOOT, tap EN, release BOOT.
+
+| Flash (16 MB) | Size | |
+|---|---|---|
+| Bootloader and partition table | 64 KB | written once |
+| Settings | 20 KB | places, friends, networks, settings |
+| Slot 1 and slot 2 | 6.25 MB each | the running version and the one before or after it |
+| Free | 3.4 MB | |
+
+The UNO Q in the sled has its own two programs and does not run SignalOS: a sketch on its STM32 and a Python app on its Linux side, both loaded with Arduino App Lab from `sled/signalscout_sled`.
+
 ## Updates
 
 1. Each release publishes `firmware.bin` and `manifest.json`.
 2. The device fetches the manifest over TLS and offers the update if it is newer and the running version is at least `min_version`.
 3. The download goes to the spare slot. Size and SHA-256 are checked, then ESP-IDF validates the image.
-4. If the new version does not run for 30 s, the bootloader goes back to the old one and SignalOS says so. Holding B at power-on goes back by hand.
+4. If the new version does not run for 30 s, the bootloader goes back to the old one and SignalOS says so. Holding B for 3 s at power-on goes back by hand.
 5. Nothing installs or restarts during SOS, and downloading needs 15 % battery or a cable.
 6. After an update it says once that the new version is on.
 

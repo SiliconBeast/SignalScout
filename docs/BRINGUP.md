@@ -27,9 +27,10 @@ If `+3V3` is low or missing, stop and check the TPS63001 area (U12, L1) before g
 ## 2. Flash and serial log
 
 1. `cd firmware && pio run -e device -t upload`. If the port does not appear, hold BOOT, tap EN, release BOOT.
+   Without a development setup, write the one-file image instead: see "Loading it" in [SIGNALOS.md](SIGNALOS.md).
 2. `pio device monitor`. Expect one line:
 
-   `Signal Scout 1.0.0  boot faults: 0x40`
+   `SignalOS 2.0.0  boot faults: 0x40`
 
 `0x40` means "no microSD card", which is normal. Other bits name a part that did not answer:
 
@@ -56,25 +57,25 @@ Connect the flex and reboot.
 | Check | Expected |
 |---|---|
 | `VCI` rail after boot | 3.3 V (the firmware sets `DISP_PWR_EN` high) |
-| Screen | Home launcher: four tiles, status bar on top |
+| Screen | The SignalOS start-up, then "What is it for?" |
 
 If the screen stays black:
 1. Confirm `DISP_RESET` (IO8) pulses low at boot and `LCD_SCK` (IO12) toggles.
 2. Confirm the panel controller. `firmware/include/board.h` assumes **CO5300, 368 x 448, column offset 16** (TOH204XVT-01CG). A wrong offset shifts the picture sideways or leaves a coloured strip at one edge; try 0, 16 and 56. Adjust `SS_LCD_W`, `SS_LCD_H`, `SS_LCD_COL_OFFSET` and the init sequence in `src/device/display.cpp`.
 3. Check the `DISP_IM0`/`DISP_IM1` straps select QSPI.
 
-If the picture is shifted sideways or shows a noisy strip at one edge, the column offset is wrong. If colours look wrong, remove the byte swap in `flush_cb`. If it works but glitches, lower `SS_LCD_SPI_HZ` to 20 MHz.
+If the picture is shifted sideways or shows a noisy strip at one edge, the column offset is wrong. If colours look wrong, remove the byte swap in `src/device/display.cpp`. If it works but glitches, lower `SS_LCD_SPI_HZ` to 20 MHz.
 
 ## 4b. Touch
 
 1. The serial boot line should not include fault bit `0x80` (touch not found). The driver probes I2C `0x38` (FT3168 class) and `0x15` (CST816 class).
-2. Tap an app icon: it should open. If touches land mirrored or rotated, swap or invert the axes in `src/device/touch.cpp`.
-3. Swipe down from the very top: the shade should follow your finger. Swipe up from the bottom edge: home.
+2. Tap an answer to "What is it for?": it should be taken. If touches land mirrored or rotated, swap or invert the axes in `src/device/touch.cpp`.
+3. Swipe down from the very top: the Quick panel opens. Swipe up from the bottom edge: home.
 
 ## 5. Keys, haptics, siren, LED
 
-1. Each D-pad key moves the focus ring; A opens an app; B goes back; the side button returns home (and opens the shade from the launcher). You should feel a click on each move.
-2. Slide the lock switch: the always-on display appears. If it is inverted, flip the `EXP_KEY_LOCK` test in `hal_device.cpp`.
+1. Up and Down move what is lit; A opens it; B goes back; the side button returns home (and opens the Quick panel from Home). You should feel a click on each move.
+2. Slide the lock switch: the dim clock says Locked. If it is inverted, flip the `EXP_KEY_LOCK` test in `hal_device.cpp`.
 3. Plug in USB: the battery icon turns into a charge symbol and the LED glows dim orange.
 4. Hold SOS for 2 seconds: the status bar turns red, the siren alternates two tones and the LED blinks red. Hold again to cancel. Turn the siren off in Settings first if you are indoors.
 
@@ -120,7 +121,7 @@ If it stays on "NO SLED": check `SLED_TX`/`SLED_RX` continuity through the pogo 
 1. Open **Console** and press A. The QR code should join a phone to `SignalScout-XXXX`; `http://192.168.4.1` should list the card's files.
 2. Add your network in the console, then turn on **Wi-Fi** in the shade. Within about 15 s the status bar should show the Wi-Fi glyph, the clock should match network time, and Weather should show an online forecast (it needs one GPS fix first).
 3. Publish a test release with a higher version (tag `v1.1.1`). Updates should offer it, download it, verify it and restart. Check that the serial line shows the new version.
-4. Rollback check: flash a build that crashes at boot through OTA. The board should come back on the previous version by itself. Holding B at power-on should also boot the previous slot.
+4. Rollback check: flash a build that crashes at boot through OTA. The board should come back on the previous version by itself. Holding B for 3 s at power-on should also boot the previous slot.
 5. Start an SOS during a download: the install must not restart the device until the SOS is cancelled.
 
 ## 11. Sleep current

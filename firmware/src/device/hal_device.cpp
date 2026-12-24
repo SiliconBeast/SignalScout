@@ -227,6 +227,7 @@ struct System : ISystem {
     return (id == 0 || id == 0xFFFF) ? 0x5353 : id;
   }
   void deep_sleep() override {
+    ota_mark_good(); // switched off on purpose: a fresh update that got this far is fine, or waking up would undo it
     display_sleep();
     expander.out(EXP_DISP_PWR_EN, false); expander.out(EXP_SLED_WAKE, false); expander.led(0, 0, 0);
     radio.sleep();

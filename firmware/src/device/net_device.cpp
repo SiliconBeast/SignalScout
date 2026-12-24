@@ -215,18 +215,21 @@ struct Net : INet {
     return xTaskCreatePinnedToCore(ota_task, "ota", 8192, nullptr, 1, nullptr, 0) == pdPASS;
   }
   int ota_poll() override { return ota_prog; }
-  void restart() override { delay(200); ESP.restart(); }
+  void restart() override { ota_mark_good(); delay(200); ESP.restart(); }
 };
 static Net net;
 INet* net_device() { return &net; }
 
 // ------------------------------------------------------------------ boot: rollback and safe mode
-void ota_boot_check(bool safe_mode_key) {
-  const esp_partition_t* run = esp_ota_get_running_partition();
-  if (safe_mode_key) { // hold B while powering on: boot the other slot (previous firmware)
-    const esp_partition_t* other = esp_ota_get_next_update_partition(run);
-    esp_ota_img_states_t st;
-    if (other && esp_ota_get_state_partition(other, &st) == ESP_OK && st == ESP_OTA_IMG_VALID) { esp_ota_set_boot_partition(other); ESP.restart(); }
+// B held for 3 s while switching on: start the other slot (previous firmware). A short press only switches on,
+// and our own restart does not count, or a finger left on B would swap the two versions back and forth.
+void ota_boot_check(IButtons& keys) {
+  if (esp_reset_reason() == ESP_RST_SW) return;
+  for (uint32_t t0 = millis(); keys.read() & KEY_B; delay(20)) {
+    if (millis() - t0 < 3000) continue;
+    const esp_partition_t* other = esp_ota_get_next_update_partition(esp_ota_get_running_partition()); esp_ota_img_states_t st;
+    if (other && esp_ota_get_state_partition(other, &st) == ESP_OK && (st == ESP_OTA_IMG_VALID || st == ESP_OTA_IMG_UNDEFINED) && esp_ota_set_boot_partition(other) == ESP_OK) ESP.restart(); // undefined: put there over USB
+    return;
   }
 }
 void ota_mark_good() {
@@ -234,3 +237,5 @@ void ota_mark_good() {
   if (esp_ota_get_state_partition(run, &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY) esp_ota_mark_app_valid_cancel_rollback();
 }
 }
+// The Arduino core accepts every update the moment it starts, unless this says to wait. ota_mark_good() accepts it after 30 s.
+extern "C" bool verifyRollbackLater() { return true; }

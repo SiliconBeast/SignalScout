@@ -1,6 +1,6 @@
 name: Release
 # Tag v<version> (matching SS_FW_VERSION in firmware/include/board.h) to publish
-# firmware.bin + manifest.json. Devices pick it up from releases/latest.
+# firmware.bin + manifest.json + the install image. Devices pick it up from releases/latest.
 on:
   push:
     tags: ["v*"]
@@ -25,8 +25,11 @@ jobs:
         run: pio run -e device
       - name: Manifest
         run: python3 tools/make_release.py firmware/.pio/build/device/firmware.bin out --notes "$(git tag -l --format='%(contents:subject)' "$GITHUB_REF_NAME")"
+      - name: Install image for blank boards
+        run: python3 tools/make_image.py firmware/.pio/build/device out
       - uses: softprops/action-gh-release@v3
         with:
           files: |
             out/firmware.bin
             out/manifest.json
+            out/signalos-*-install.bin
