@@ -68,8 +68,7 @@ static void flush(const Band& b, uint16_t c, float left, float right) {
   n_edges = 0;
 }
 // adds a stored outline; returns its horizontal extent
-static void outline(uint16_t off, int contours, float tx, float ty, float s, float cs, float sn, float& lo, float& hi) {
-  const int16_t* p = POINTS + off;
+static void outline(const int16_t* p, int contours, float tx, float ty, float s, float cs, float sn, float& lo, float& hi) {
   while (contours--) {
     int n = *p++; float fx = 0, fy = 0, lx = 0, ly = 0;
     for (int i = 0; i < n; i++, p += 2) {
@@ -80,6 +79,31 @@ static void outline(uint16_t off, int contours, float tx, float ty, float s, flo
       lx = x; ly = y;
     }
     line(lx, ly, fx, fy);
+  }
+}
+
+// A thick line: each pixel takes its distance to the nearest piece, so joints are smooth and nothing is drawn twice.
+static void draw_line(const Band& b, const Op& o, const char* data) {
+  static uint8_t cov[W + 4]; int np = o.line.np; float r = o.line.half, in = (r - .5f) * (r - .5f), out = (r + .5f) * (r + .5f); if (r < .5f) in = 0;
+  int y0 = o.y > b.y ? o.y : b.y, y1 = o.y + o.h < b.y + b.h ? o.y + o.h : b.y + b.h, X0 = o.x > b.x ? o.x : b.x, X1 = o.x + o.w < b.x + b.w ? o.x + o.w : b.x + b.w; if (X0 >= X1) return;
+  auto at = [&](int i, float& x, float& y) { int16_t q[2]; memcpy(q, data + 4 * i, 4); x = q[0] / 16.0f; y = q[1] / 16.0f; };
+  for (int j = y0; j < y1; j++) {
+    float cy = (float)j + .5f, ax, ay, bx, by; int lo = X1, hi = X0; memset(cov, 0, (size_t)(X1 - X0)); at(0, ax, ay);
+    for (int i = np > 1 ? 1 : 0; i < np; i++, ax = bx, ay = by) {
+      at(i, bx, by); float t = ay < by ? ay : by, d = ay < by ? by : ay; if (cy < t - r - .5f || cy > d + r + .5f) continue;
+      float dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy, xa = ax < bx ? ax : bx, xb = ax < bx ? bx : ax;
+      if (dy > 1 || dy < -1) { float g = dx / dy, u = ax + (cy - r - .5f - ay) * g, v = ax + (cy + r + .5f - ay) * g; if (u > v) { float w = u; u = v; v = w; } if (u > xa) xa = u < xb ? u : xb; if (v < xb) xb = v > xa ? v : xa; } // only the part near this row
+      int c0 = (int)floorf(xa - r - .5f), c1 = (int)ceilf(xb + r + .5f); if (c0 < X0) c0 = X0; if (c1 > X1) c1 = X1;
+      if (c0 < lo) lo = c0;
+      if (c1 > hi) hi = c1;
+      for (int x = c0; x < c1; x++) {
+        uint8_t& q = cov[x - X0]; if (q == 32) continue;
+        float px = (float)x + .5f - ax, py = cy - ay, s = l2 > 0 ? (px * dx + py * dy) / l2 : 0; s = s < 0 ? 0 : s > 1 ? 1 : s; float ex = px - s * dx, ey = py - s * dy, e2 = ex * ex + ey * ey;
+        if (e2 >= out) continue;
+        int a = e2 <= in ? 32 : (int)((r + .5f - sqrtf(e2)) * 32 + .5f); if (a > 32) a = 32; if (a > q) q = (uint8_t)a;
+      }
+    }
+    uint16_t* row = b.px + (j - b.y) * b.w - b.x; for (int x = lo; x < hi; x++) { int a = cov[x - X0]; if (a == 32) row[x] = o.color; else if (a) row[x] = mix(row[x], o.color, a); }
   }
 }
 
@@ -117,7 +141,7 @@ static void draw_text(const Band& b, const Op& o, const char* s) {
     if (prev) x += (float)kern(f, prev, c) * k;
     const Glyph& g = glyph(f, c); float adv = g.adv * k;
     if (x > right + o.text.size) break;
-    if (g.contours && x + adv + o.text.size * 0.2f >= left) { float lo = 1e9f, hi = -1e9f; outline(g.off, g.contours, x, o.text.base, k, 1, 0, lo, hi); flush(b, o.color, lo, hi); }
+    if (g.contours && x + adv + o.text.size * 0.2f >= left) { float lo = 1e9f, hi = -1e9f; outline(f.pts + g.off, g.contours, x, o.text.base, k, 1, 0, lo, hi); flush(b, o.color, lo, hi); }
     x += adv; prev = c;
   }
 }
@@ -137,25 +161,55 @@ void List::done(Op* o) {
   o->hash = h;
 }
 void List::rect(int x, int y, int w, int h, uint32_t c) {
-  float X = x + dx_, Y = y + dy_; Op* o = add(OP_RECT, c, roundf(X), roundf(Y), roundf(X) + w, roundf(Y) + h); if (o) done(o);
+  float a = roundf(X((float)x)), b = roundf(Y((float)y)); bool one = k_ == 1; Op* o = add(OP_RECT, c, a, b, one ? a + w : roundf(X((float)(x + w))), one ? b + h : roundf(Y((float)(y + h)))); if (o) done(o);
 }
 void List::poly(const float* xy, int n, uint32_t c) {
   if (n > 6) n = 6;
   float a = 1e9f, b = 1e9f, d = -1e9f, e = -1e9f;
-  for (int i = 0; i < n; i++) { float x = xy[2 * i] + dx_, y = xy[2 * i + 1] + dy_; a = fminf(a, x); d = fmaxf(d, x); b = fminf(b, y); e = fmaxf(e, y); }
+  for (int i = 0; i < n; i++) { float x = X(xy[2 * i]), y = Y(xy[2 * i + 1]); a = fminf(a, x); d = fmaxf(d, x); b = fminf(b, y); e = fmaxf(e, y); }
   Op* o = add(OP_POLY, c, a, b, d, e); if (!o) return;
-  o->n = (uint8_t)n; for (int i = 0; i < n; i++) { o->pt[2 * i] = (int16_t)lroundf((xy[2 * i] + dx_) * 16); o->pt[2 * i + 1] = (int16_t)lroundf((xy[2 * i + 1] + dy_) * 16); }
+  o->n = (uint8_t)n; for (int i = 0; i < n; i++) { o->pt[2 * i] = (int16_t)lroundf(X(xy[2 * i]) * 16); o->pt[2 * i + 1] = (int16_t)lroundf(Y(xy[2 * i + 1]) * 16); }
   done(o);
 }
 void List::path(const Path& p, float x, float y, float s, uint32_t c, float deg) {
-  x += dx_; y += dy_; float k = s / 10.0f, r = deg * 0.01745329f, cs = cosf(r), sn = sinf(r), a = 1e9f, b = 1e9f, d = -1e9f, e = -1e9f; const int16_t* q = POINTS + p.off;
+  x = X(x); y = Y(y); float k = s * k_ / 10.0f, r = deg * 0.01745329f, cs = cosf(r), sn = sinf(r), a = 1e9f, b = 1e9f, d = -1e9f, e = -1e9f; const int16_t* q = POINTS + p.off;
   for (int i = 0; i < p.contours; i++) { int n = *q++; for (; n; n--, q += 2) { float u = q[0] * k, v = q[1] * k, X = x + u * cs - v * sn, Y = y + u * sn + v * cs; a = fminf(a, X); d = fmaxf(d, X); b = fminf(b, Y); e = fmaxf(e, Y); } }
   Op* o = add(OP_PATH, c, a, b, d, e); if (!o) return;
   o->path.p = &p; o->path.tx = x; o->path.ty = y; o->path.s = k; o->path.deg = r; done(o);
 }
 void List::ring(float cx, float cy, float r, float in, uint32_t c) {
-  cx += dx_; cy += dy_; Op* o = add(OP_RING, c, cx - r, cy - r, cx + r, cy + r); if (!o) return;
+  cx = X(cx); cy = Y(cy); r *= k_; in *= k_; Op* o = add(OP_RING, c, cx - r, cy - r, cx + r, cy + r); if (!o) return;
   o->ring.cx = cx; o->ring.cy = cy; o->ring.r = r; o->ring.in = in; done(o);
+}
+static inline void put16(char* p, float v) { int16_t q = (int16_t)lroundf(v * 16); memcpy(p, &q, 2); }
+void List::line(const float* xy, int n, float width, uint32_t c, float upto) {
+  if (n < 1 || upto <= 0) return;
+  if (used_ + 4 * n > POOL) { full_ = true; return; }
+  float a = 1e9f, b = 1e9f, d = -1e9f, e = -1e9f, left = 1e9f; char* q = pool_ + used_; int m = 0; float px = 0, py = 0;
+  if (upto < 1) { left = 0; for (int i = 1; i < n; i++) left += hypotf(xy[2 * i] - xy[2 * i - 2], xy[2 * i + 1] - xy[2 * i - 1]); left *= upto; }
+  for (int i = 0; i < n; i++) {
+    float x = xy[2 * i], y = xy[2 * i + 1]; bool last = false;
+    if (i && upto < 1) { float s = hypotf(x - px, y - py); if (s >= left) { float t = s > 0 ? left / s : 0; x = px + (x - px) * t; y = py + (y - py) * t; last = true; } left -= s; }
+    px = x; py = y; float u = X(x), v = Y(y); a = fminf(a, u); d = fmaxf(d, u); b = fminf(b, v); e = fmaxf(e, v); put16(q + 4 * m, u); put16(q + 4 * m + 2, v); m++; if (last) break;
+  }
+  float r = width * k_ / 2; Op* o = add(OP_LINE, c, a - r - 1, b - r - 1, d + r + 1, e + r + 1); if (!o) return;
+  o->line.half = r; o->line.at = 0; o->line.np = (uint16_t)m; done(o); for (int i = 0; i < 4 * m; i++) o->hash = (o->hash ^ (uint8_t)q[i]) * 16777619u;
+  o->line.at = (uint16_t)used_; used_ += 4 * m;
+}
+void List::area(const float* xy, int n, uint32_t c) {
+  if (used_ + 4 * n > POOL) { full_ = true; return; }
+  float a = 1e9f, b = 1e9f, d = -1e9f, e = -1e9f; char* q = pool_ + used_; for (int i = 0; i < n; i++) { float u = X(xy[2 * i]), v = Y(xy[2 * i + 1]); a = fminf(a, u); d = fmaxf(d, u); b = fminf(b, v); e = fmaxf(e, v); put16(q + 4 * i, u); put16(q + 4 * i + 2, v); }
+  Op* o = add(OP_AREA, c, a, b, d, e); if (!o) return;
+  o->line.np = (uint16_t)n; done(o); for (int i = 0; i < 4 * n; i++) o->hash = (o->hash ^ (uint8_t)q[i]) * 16777619u;
+  o->line.at = (uint16_t)used_; used_ += 4 * n;
+}
+void List::round(int x, int y, int w, int h, int r, uint32_t c) {
+  Op* o = add(OP_ROUND, c, roundf(X((float)x)), roundf(Y((float)y)), roundf(X((float)(x + w))), roundf(Y((float)(y + h)))); if (!o) return;
+  float k = r * k_, m = fminf(o->w, o->h) / 2.0f; o->ring.r = k > m ? m : k; done(o);
+}
+void List::stroke(const Path& p, float x, float y, float sx, float sy, float width, uint32_t c) {
+  const int16_t* q = POINTS + p.off; float b[2 * 72];
+  for (int i = 0; i < p.contours; i++) { int n = *q++, m = n > 72 ? 72 : n; for (int k = 0; k < m; k++) { b[2 * k] = x + q[2 * k] * sx; b[2 * k + 1] = y + q[2 * k + 1] * sy; } q += 2 * n; line(b, m, width, c); }
 }
 void List::shade(int x, int y, int w, int h, uint8_t keep) { Op* o = add(OP_SHADE, 0, (float)x, (float)y, (float)(x + w), (float)(y + h)); if (o) { o->alpha = keep; done(o); } }
 void List::bits(int x, int y, int cell, const uint32_t* rows, int n, uint32_t c) {
@@ -168,7 +222,7 @@ void List::text(float x, float y, float size, const char* s, uint32_t c, int fon
   if (!s || !*s) return;
   const Font& f = FONTS[font]; float w = text_width(font, size, s), k = size / 1000.0f; if (lh <= 0) lh = roundf(size * 1.2f);
   if (al == CENTER) x -= w / 2; else if (al == RIGHT) x -= w;
-  x += dx_; y += dy_; float base = y + (lh - (f.asc + f.desc) * k) / 2 + f.asc * k; size_t n = strlen(s) + 1;
+  float base = Y(y + (lh - (f.asc + f.desc) * k) / 2 + f.asc * k); x = X(x); w *= k_; size *= k_; size_t n = strlen(s) + 1;
   if (used_ + (int)n > POOL) { full_ = true; return; }
   Op* o = add(OP_TEXT, c, x - size * 0.06f, base - size * 0.98f, x + w + size * 0.06f, base + size * 0.26f); if (!o) return;
   o->text.x = x; o->text.base = base; o->text.size = size; o->text.font = (uint8_t)font; o->text.str = 0; done(o);
@@ -183,20 +237,25 @@ static void shorten(char* b, size_t cap, float w, float size, int font) {
 void List::fit(float x, float y, float w, float size, const char* s, uint32_t c, int font, Align al, float lh) {
   char b[96]; snprintf(b, sizeof b, "%s", s); shorten(b, sizeof b, w, size, font); text(x, y, size, b, c, font, al, lh);
 }
+// The longest run of whole words from `s` that fits `w`, copied into b. Returns where the next line starts, or null if nothing is left.
+static const char* take_line(const char*& s, float w, float size, int font, char* b, size_t cap, size_t& best) {
+  while (*s == ' ') s++;
+  const char *end = s, *p = s; best = 0; if (!*s) return nullptr;
+  while (*p && *p != '\n') {
+    const char* q = p; while (*q == ' ') q++;
+    while (*q && *q != ' ' && *q != '\n') q++;
+    size_t len = (size_t)(q - s); if (len >= cap) break;
+    memcpy(b, s, len); b[len] = 0; float t = text_width(font, size, b); if (best && t > w) break;
+    best = len; end = p = q; if (t > w) break;
+  }
+  return best || *s == '\n' ? end : nullptr;
+}
+int lines_needed(const char* s, float w, float size, int font) { char b[160]; size_t k; int n = 0; while (*s) { const char* e = take_line(s, w, size, font, b, sizeof b, k); if (!e) break; n++; s = *e == '\n' ? e + 1 : e; } return n; }
 int List::para(float x, float y, float w, float size, const char* s, uint32_t c, int font, float lh, int lines, Align al) {
   if (lh <= 0) lh = roundf(size * 1.2f);
-  int n = 0; char b[160];
+  int n = 0; char b[160]; size_t best;
   while (*s && n < lines) {
-    while (*s == ' ') s++;
-    const char *end = s, *p = s; size_t best = 0;
-    while (*p && *p != '\n') { // longest run of whole words that fits
-      const char* q = p; while (*q == ' ') q++;
-      while (*q && *q != ' ' && *q != '\n') q++;
-      size_t len = (size_t)(q - s); if (len >= sizeof b) break;
-      memcpy(b, s, len); b[len] = 0; if (best && text_width(font, size, b) > w) break;
-      best = len; end = p = q; if (text_width(font, size, b) > w) break;
-    }
-    if (!best && *s != '\n') break;
+    const char* end = take_line(s, w, size, font, b, sizeof b, best); if (!end) break;
     bool more = *end && *end != '\n';
     if (n == lines - 1 && more) snprintf(b, sizeof b, "%s", s); else { memcpy(b, s, best); b[best] = 0; }
     char* nl = strchr(b, '\n'); if (nl) *nl = 0;
@@ -235,9 +294,19 @@ void Screen::render(const List& l, const Rect& r) {
       switch (o.type) {
         case OP_RECT: fill(b, o.x, o.y, o.w, o.h, o.color); break;
         case OP_POLY: for (int k = 0; k < o.n; k++) { int m = (k + 1) % o.n; line(o.pt[2 * k] / 16.0f, o.pt[2 * k + 1] / 16.0f, o.pt[2 * m] / 16.0f, o.pt[2 * m + 1] / 16.0f); } flush(b, o.color, o.x, (float)(o.x + o.w)); break;
-        case OP_PATH: outline(o.path.p->off, o.path.p->contours, o.path.tx, o.path.ty, o.path.s, cosf(o.path.deg), sinf(o.path.deg), lo, hi); flush(b, o.color, lo, hi); break;
+        case OP_PATH: outline(POINTS + o.path.p->off, o.path.p->contours, o.path.tx, o.path.ty, o.path.s, cosf(o.path.deg), sinf(o.path.deg), lo, hi); flush(b, o.color, lo, hi); break;
         case OP_BITS: for (int j = 0; j < o.n; j++) { uint32_t v; memcpy(&v, l.str(o) + 4 * j, 4); int q = o.text.font; for (int k = 0; k < o.n; k++) if ((v >> k) & 1) fill(b, o.x + k * q, o.y + j * q, q, q, o.color); } break;
         case OP_TEXT: draw_text(b, o, l.str(o)); break;
+        case OP_LINE: draw_line(b, o, l.data(o)); break;
+        case OP_AREA: { int16_t q[4]; for (int k = 0; k < o.line.np; k++) { memcpy(q, l.data(o) + 4 * k, 4); memcpy(q + 2, l.data(o) + 4 * ((k + 1) % o.line.np), 4); line(q[0] / 16.0f, q[1] / 16.0f, q[2] / 16.0f, q[3] / 16.0f); } flush(b, o.color, o.x, (float)(o.x + o.w)); break; }
+        case OP_ROUND: {
+          float q = o.ring.r, x0 = o.x + q, x1 = o.x + o.w - q, y0 = o.y + q, y1 = o.y + o.h - q; int m = (int)ceilf(q); if (m < 1) { fill(b, o.x, o.y, o.w, o.h, o.color); break; }
+          fill(b, o.x, o.y + m, o.w, o.h - 2 * m, o.color); // the middle is a plain rectangle, only the ends are curved
+          for (int side = 0; side < 2; side++) { float cy = side ? y1 : y0, sg = side ? 1.f : -1.f, edge = side ? (float)(o.y + o.h - m) : (float)(o.y + m), px = o.x, py = edge; if (edge < b.y - m || edge > b.y + b.h + m) continue;
+            for (int k = 0; k <= 8; k++) { float t = k * 0.19635f, x = x0 - q * cosf(t), y = cy + sg * q * sinf(t); line(px, py, x, y); px = x; py = y; }
+            for (int k = 8; k >= 0; k--) { float t = k * 0.19635f, x = x1 + q * cosf(t), y = cy + sg * q * sinf(t); line(px, py, x, y); px = x; py = y; }
+            line(px, py, (float)(o.x + o.w), edge); line((float)(o.x + o.w), edge, o.x, edge); flush(b, o.color, o.x, (float)(o.x + o.w)); }
+          break; }
         case OP_RING:
           for (int side = 0; side < (o.ring.in > 0 ? 2 : 1); side++) { float q = side ? o.ring.in : o.ring.r, px = o.ring.cx + q, py = o.ring.cy; const int N = 72;
             for (int k = 1; k <= N; k++) { float t = (float)(side ? -k : k) * 6.2831853f / N, x = o.ring.cx + q * cosf(t), v = o.ring.cy + q * sinf(t); line(px, py, x, v); px = x; py = v; } }

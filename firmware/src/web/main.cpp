@@ -29,6 +29,8 @@ EXPORT("ss_world") void ss_world(int what, int v) {
     case W_WATER: r.imu.x = (float)v / 100; r.imu.y = (float)v / 170; break; default: break;
   }
 }
+EXPORT("ss_wear") void ss_wear(int f) { Cmd c(CMD_SET_SETTINGS); c.settings = sim->svc.shared.settings; c.settings.face = (uint8_t)(f % FACE_COUNT); c.settings.auto_face = false; sim->bus.cmds.push(c); }
+EXPORT("ss_face") int ss_face() { return sim->ui.face(); }
 EXPORT("ss_led") uint32_t ss_led() { return ((uint32_t)sim->rig.led.r << 16) | ((uint32_t)sim->rig.led.g << 8) | sim->rig.led.b; }
 EXPORT("ss_haptic_count") int ss_haptic_count() { return sim->rig.haptics.plays; }
 EXPORT("ss_siren") int ss_siren() { return sim->rig.siren.on ? sim->rig.siren.hz : 0; }

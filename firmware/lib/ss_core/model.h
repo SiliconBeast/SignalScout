@@ -52,6 +52,8 @@ struct Settings {
   bool mesh = true;         // SOS turns it back on
   bool setup_done = false;
   uint8_t use = USE_EVERYDAY, face = FACE_HOIST;
+  bool auto_face = false;  // change the face by itself: when[] = most of the day, on known Wi-Fi, out walking, after dark
+  uint8_t when[4] = {FACE_HOIST, FACE_HOIST, FACE_TRACES, FACE_EMBER};
   uint8_t flags[3] = {FL_FRIENDS, FL_SKY, FL_PLACES};
   bool aod = true;                 // dim clock when idle or locked
   uint8_t screen_off_s = 30;       // idle -> dim clock (or off)

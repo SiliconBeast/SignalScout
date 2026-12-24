@@ -144,6 +144,12 @@ int Vm::warmth() const {
 }
 
 // ---------------------------------------------------------------- words
+bool Vm::dark() const {
+  if (!have_time()) return false;
+  if (!have_pos) { int h = hour(); return h >= 20 || h < 7; }
+  double utc = (double)utc0 + now / 1000, day = utc / 86400, r = 0.0174532925, dec = -23.44 * cos(6.2831853 * (fmod(day, 365.2425) + 10) / 365.2425) * r, turn = (fmod(utc, 86400) / 240 + lon - 180) * r;
+  return sin(lat * r) * sin(dec) + cos(lat * r) * cos(dec) * cos(turn) < -0.05; // about 3 degrees below the horizon
+}
 int Vm::hour() const { return have_time() ? clk::from_unix(local(now)).hour : 12; }
 const char* fmt_clock(const Vm& v, uint32_t t, char* b, size_t n) { if (!v.have_time()) { snprintf(b, n, "--:--"); return b; } clk::Civil c = clk::from_unix(v.local(t)); snprintf(b, n, "%02u:%02u", c.hour, c.minute); return b; }
 const char* fmt_date(const Vm& v, char* b, size_t n) { if (!v.have_time()) { snprintf(b, n, "Waiting for time"); return b; } clk::Civil c = clk::from_unix(v.local(v.now)); snprintf(b, n, "%s %u %s", clk::weekday_short(c.weekday), c.day, clk::month_short(c.month)); return b; }

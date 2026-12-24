@@ -1,4 +1,4 @@
-#include "ui.h"
+#include "face.h"
 #include "correlate.h"
 #include <math.h>
 #include <stdlib.h>
@@ -15,7 +15,7 @@ float Ui::ease(int k, float want, float rate, bool angle) { // moves towards the
 }
 
 // ---------------------------------------------------------------- moving around
-void Ui::go(uint8_t page, int32_t arg) { Place& p = st_[top_]; p.page = page; p.arg = arg; p.sel = -1; p.key = 0; p.opened = now_; p.layout = 255; for (auto& e : ease_) e.set = false; if (page == P_MESH || page == P_REPLY) { vm.mark_read(); unmiss(P_MESH); } if (page == P_FIND) return; if (page == P_TORCH) torch_ = 100; }
+void Ui::go(uint8_t page, int32_t arg) { Place& p = st_[top_]; p.page = page; p.arg = arg; p.sel = -1; p.key = 0; p.opened = now_; p.layout = 255; for (auto& e : ease_) e.set = false; if (page == P_MESH || page == P_REPLY) { vm.mark_read(); unmiss(P_MESH); } if (page == P_FIND) return; if (page == P_TORCH) { torch_ = 100; torch_red_ = face_ == FACE_EMBER; } }
 void Ui::open(uint8_t page, int32_t arg) {
   if (top_ >= 0 && st_[top_].page == page && st_[top_].arg == arg) return;
   if (top_ == 9) { for (int i = 2; i < 10; i++) st_[i - 1] = st_[i]; top_--; }
@@ -95,7 +95,14 @@ void Ui::event(const Event& e, uint32_t now) {
     default: break;
   }
 }
+// Which face to wear. It only changes by itself while the screen is dimmed or Home is just opening.
+uint8_t Ui::face_for_now(uint32_t now) {
+  if (!(vm.gps() && vm.moving())) t_stood_ = now; else if (now - t_stood_ > 20000) t_walked_ = now;
+  const Settings& s = vm.s; if (!s.auto_face) return s.face;
+  bool out = t_walked_ && now - t_walked_ < 600000 && vm.wifi.state != NET_ONLINE; return s.when[vm.dark() ? 3 : out ? 2 : vm.wifi.state == NET_ONLINE ? 1 : 0];
+}
 void Ui::rules(uint32_t now) {
+  uint8_t f = face_for_now(now); if (!vm.s.auto_face || asleep_ || (ready_ && !face_set_)) { face_ = f; face_set_ = ready_; }
   const Power& p = vm.power; char b[34];
   if (vm.have_power && p.gauge_ok && ready_ && vm.s.setup_done) {
     if (p.usb || p.pct > 25) warned20_ = warned5_ = false;
@@ -156,7 +163,8 @@ void Ui::act(uint8_t a, int32_t g, uint32_t now, int x) {
       if (g & 0x100) { int i = g & 3; do { s.flags[i] = (uint8_t)((s.flags[i] + 1) % FL_COUNT); } while (s.flags[i] == s.flags[(i + 1) % 3] || s.flags[i] == s.flags[(i + 2) % 3]); save(s); }
       else { bool have = false; for (uint8_t f : s.flags) have |= f == g; if (!have) { s.flags[2] = s.flags[1]; s.flags[1] = s.flags[0]; s.flags[0] = (uint8_t)g; save(s); } home(); }
       break;
-    case A_USE: s.use = (uint8_t)g; memcpy(s.flags, USE_FLAGS[g % USE_COUNT], 3); s.setup_done = true; if (g == USE_WIFI) s.logging = vm.card; save(s); home(); if (vm.faults & ~(uint32_t)F_SD) open(P_FAULT); break;
+    case A_USE: s.use = (uint8_t)g; memcpy(s.flags, USE_FLAGS[g % USE_COUNT], 3); s.setup_done = true; if (g == USE_WIFI) s.logging = vm.card; save(s); home(); open(P_FACE); if (vm.faults & ~(uint32_t)F_SD) open(P_FAULT); break;
+    case A_FACE: s.face = (uint8_t)(g % FACE_COUNT); s.auto_face = false; save(s); home(); break;
     case A_ZERO: cmd(CMD_LEVEL_ZERO); if (page() == P_HOLD) swap(P_LEVEL); break;
     case A_TORCH_RED: torch_red_ = g ? true : !torch_red_; if (page() == P_HOLD) { swap(P_TORCH); torch_red_ = true; } break;
     case A_HOTSPOT: if (g == 2) { share_code_ = true; break; } share_code_ = false; cmd(CMD_HOTSPOT, g); if (page() == P_HOLD) swap(P_SHARE); break;
@@ -223,11 +231,13 @@ void Ui::press(uint16_t k, uint32_t now) {
 void Ui::sideways(int d, uint32_t now) {
   Place& p = st_[top_]; int s = view.sel, n = view.n; bool ver = abs(d) == 2; int dir = d < 0 ? -1 : 1; (void)now;
   auto set = [&](int k) { p.sel = (int16_t)k; p.key = k >= 0 && k < view.n ? view.it[k].key : 0; };
-  if (page() == P_HOME) { if (!ver) return; if (!lit_) { lit_ = true; set(d < 0 ? n - 1 : 0); return; } set((s + dir + n) % (n ? n : 1)); return; }
+  if (page() == P_HOME) { if (!ver) return; if (!lit_ && face_ == FACE_HOIST) { lit_ = true; set(d < 0 ? n - 1 : 0); return; } lit_ = true; set((s + dir + n) % (n ? n : 1)); return; }
   if (view.layout == L_TORCH) { if (ver) { int t = torch_ - dir * 10; torch_ = (uint8_t)(t < 10 ? 10 : t > 100 ? 100 : t); } else set(s ? 0 : 1); return; }
-  if (view.layout == L_TILES || view.layout == L_NAMES) { int c = view.layout == L_TILES ? 3 : 2, k = ver ? s + dir * c : s + dir; if (k >= 0 && k < n) set(k); return; }
-  if (view.layout == L_QUICK) { // 4 + 4 switches, the brightness bar, 2 + 2 buttons
-    if (ver) { int k = s < 4 ? (dir > 0 ? s + 4 : s) : s < 8 ? (dir > 0 ? 8 : s - 4) : s == 8 ? (dir > 0 ? 9 : 4) : s < 11 ? (dir > 0 ? s + 2 : 8) : (dir > 0 ? s : s - 2); set(k); }
+  if (view.layout == L_FACES) { if (ver) set(s + dir < 0 ? 0 : s + dir >= n ? n - 1 : s + dir); else { p.arg = (view.pick + (dir > 0 ? 1 : FACE_COUNT - 1)) % FACE_COUNT + 1; set(0); } return; }
+  if (face_ == FACE_SENTENCE && (view.layout == L_TILES || view.layout == L_NAMES || (view.layout == L_QUICK && (ver || s != 8)))) { int k = s + dir; if (k >= 0 && k < n) set(k); return; } // words follow each other
+  if (view.layout == L_TILES || view.layout == L_NAMES) { int c = view.layout == L_TILES && face_ != FACE_TRACES ? 3 : 2, k = ver ? s + dir * c : s + dir; if (k >= 0 && k < n) set(k); return; }
+  if (view.layout == L_QUICK) { // 8 switches in rows of 4 (Hoist) or 2, the brightness bar, 2 + 2 buttons
+    int c = face_ == FACE_HOIST ? 4 : 2; if (ver) { int k = s < 8 ? (dir > 0 ? (s + c < 8 ? s + c : 8) : s >= c ? s - c : s) : s == 8 ? (dir > 0 ? 9 : 8 - c) : s < 11 ? (dir > 0 ? s + 2 : 8) : (dir > 0 ? s : s - 2); set(k); }
     else if (s == 8) { Settings q = vm.s; int b = q.brightness / 10 + dir; q.brightness = (uint8_t)((b < 1 ? 1 : b > 10 ? 10 : b) * 10); save(q); } else { int k = s + dir; if (k >= 0 && k < n && !(s == 7 && dir > 0) && !(s == 9 && dir < 0)) set(k); }
     return;
   }
@@ -250,8 +260,8 @@ void Ui::touch(int x, int y, bool down, uint32_t now) {
     fin_.x = x; fin_.y = y; t_used_ = locked_ ? t_used_ : now; if (abs(x - fin_.x0) > 14 || abs(y - fin_.y0) > 14) fin_.moved = true;
     if (fin_.eaten || !fin_.moved || vm.sos || fin_.y0 < 60 || fin_.y0 > H - 60 || fin_.x0 < 24 || !ready_ || overlay_layout(view.layout)) return;
     if (view.layout == L_TORCH) { int t = torch_ + (fin_.yref - y) / 3; if (abs(fin_.yref - y) >= 3) { torch_ = (uint8_t)(t < 10 ? 10 : t > 100 ? 100 : t); fin_.yref = y; } return; }
-    if (view.layout == L_QUICK) { if (fin_.y0 >= 232 && fin_.y0 < 330) act(A_STEP, S_BRIGHT, now, x); return; }
-    while (abs(y - fin_.yref) >= 52) { int dir = y < fin_.yref ? 1 : -1; fin_.yref -= dir * 52; if (page() != P_HOME && view.layout != L_TILES && view.layout != L_ROWS && view.layout != L_SAY) { sideways(dir * 2, now); compose(now); } }
+    if (view.layout == L_QUICK) { if (fin_.moved) for (int i = 0; i < hits_.n; i++) { const Hit& h = hits_.h[i]; if (h.item == 8 && h.r.w > 300 && fin_.y0 >= h.r.y && fin_.y0 < h.r.y + h.r.h) act(A_STEP, S_BRIGHT, now, x); } return; }
+    while (abs(y - fin_.yref) >= 52) { int dir = y < fin_.yref ? 1 : -1; fin_.yref -= dir * 52; if ((page() != P_HOME || face_ != FACE_HOIST) && view.layout != L_TILES && view.layout != L_ROWS && view.layout != L_SAY) { sideways(dir * 2, now); compose(now); } }
     return;
   }
   if (!fin_.down) return;
@@ -267,7 +277,8 @@ void Ui::touch(int x, int y, bool down, uint32_t now) {
   for (int i = hits_.n - 1; i >= 0; i--) {
     const Hit& h = hits_.h[i]; if (x < h.r.x || y < h.r.y || x >= h.r.x + h.r.w || y >= h.r.y + h.r.h) continue;
     buzz(HAP_CLICK);
-    if (h.item >= 0) { if (overlay_layout(view.layout)) osel_ = (uint8_t)h.item; else { st_[top_].sel = h.item; st_[top_].key = h.item < view.n ? view.it[h.item].key : 0; } act_item(h.item, now, x); }
+    if (h.item >= 0) { if (overlay_layout(view.layout)) osel_ = (uint8_t)h.item; else { st_[top_].sel = h.item; st_[top_].key = h.item < view.n ? view.it[h.item].key : 0; } act_item(h.item, now, view.layout == L_QUICK && h.r.w > 300 ? x : -1); }
+    else if (h.item == HIT_PREV || h.item == HIT_NEXT) sideways((h.item == HIT_PREV ? -1 : 1) * (page() == P_HOME ? 2 : 1), now);
     else if (h.item == HIT_BACK) back(); else if (h.item == HIT_TOOLS) open(P_TOOLS); else if (h.item == HIT_QUICK) open(P_QUICK);
     else if (h.item == HIT_BANNER) { ban_.on = false; act(A_OPEN, open_arg(ban_.page, ban_.arg), now); } else if (h.item == HIT_LEAVE) press(KEY_B, now);
     return;
@@ -306,20 +317,21 @@ void Ui::overlay(uint32_t now) { // SOS, start-up and the dim clock sit above ev
   if (!ready_ || now - t_boot_ < 1500) { o.reset(L_BOOT); o.age = now - t_boot_; return; }
   if (!asleep_) return;
   if (!vm.s.aod && !(locked_ && now - t_locked_note_ < 4000)) { o.reset(L_BLANK); return; }
-  Ctx c{vm, missed_, n_missed_, torch_, torch_red_, tried_update_, 255, 0, share_code_, vm.s.brightness, 0, "", 0}; o.reset(L_DIM); fmt_clock(vm, now, o.num, sizeof o.num); fmt_date(vm, o.small, sizeof o.small); if (vm.have_power && vm.power.gauge_ok) put(o.right, "%d%%", (int)lroundf(vm.power.pct));
+  Ctx c{vm, missed_, n_missed_, torch_, torch_red_, tried_update_, 255, 0, share_code_, face_, 0, "", 0}; o.reset(L_DIM); fmt_clock(vm, now, o.num, sizeof o.num); fmt_date(vm, o.small, sizeof o.small); if (vm.have_power && vm.power.gauge_ok) put(o.right, "%d%%", (int)lroundf(vm.power.pct));
   if (locked_ && now - t_locked_note_ < 4000) o.tone = 1; else if (vm.power.usb) { o.tone = 2; o.level = vm.power.pct / 100; put(o.big, "%s", vm.power.charging ? "Charging" : vm.power.pct > 95 ? "Full" : "Plugged in"); } else home_flags(c, o);
   o.pick = (uint8_t)((now / 120000) % 4); // moves a little every two minutes, so nothing burns in
 }
 void Ui::compose(uint32_t now) {
   if (top_ < 0) home();
-  Place& p = st_[top_]; Ctx c{vm, missed_, n_missed_, torch_, torch_red_, tried_update_, top_ > 0 ? st_[top_ - 1].page : (uint8_t)P_HOME, p.opened, share_code_, vm.s.brightness, there_took_, "", there_m_}; put(c.there, "%s", there_);
+  Place& p = st_[top_]; Ctx c{vm, missed_, n_missed_, torch_, torch_red_, tried_update_, top_ > 0 ? st_[top_ - 1].page : (uint8_t)P_HOME, p.opened, share_code_, face_, there_took_, "", there_m_}; put(c.there, "%s", there_);
   View& o = view; build(p.page, p.arg, c, o);
   // the lit item: keep it on the same thing when the list changes, start fresh when the screen changes kind
   if (p.layout != o.layout) { p.layout = o.layout; if (p.sel >= o.n || p.key == 0) p.sel = p.sel < o.n && p.sel >= 0 && o.layout != L_CHAT ? p.sel : (int16_t)-1; }
   if (p.sel < 0) { p.sel = o.layout == L_CHAT ? (int16_t)o.body_items() : o.layout == L_WHERE ? 1 : o.layout == L_NAMES ? 0 : 0; p.key = p.sel < o.n ? o.it[p.sel].key : 0; }
   if (p.key && (p.sel >= o.n || o.it[p.sel].key != p.key)) { int k = -1; for (int i = 0; i < o.n; i++) if (o.it[i].key == p.key) k = i; if (k >= 0) p.sel = (int16_t)k; else p.key = p.sel < o.n ? o.it[p.sel].key : 0; }
   if (p.sel >= o.n) p.sel = o.n ? (int16_t)(o.n - 1) : 0;
-  o.sel = (uint8_t)p.sel; o.lit = p.page != P_HOME || lit_; o.age = still ? 60000 : now - p.opened; o.face = vm.s.face;
+  o.sel = (uint8_t)p.sel; o.lit = p.page != P_HOME || lit_; o.age = still ? 60000 : now - p.opened; o.page = p.page;
+  if (o.layout == L_FACES) { build(P_HOME, 0, c, home_view_); home_view_.age = 60000; }
   if (o.layout == L_GO) o.deg = ease(0, o.deg, 6, true);
   if (o.layout == L_SWEEP) o.level = ease(1, o.level, 9);
   if (o.layout == L_LEVEL) { o.level = ease(1, o.level, 14); o.level2 = ease(2, o.level2, 14); }
@@ -335,6 +347,6 @@ void Ui::tick(uint32_t now) {
   uint32_t every = asleep_ && !vm.sos && !(keys_ & KEY_SOS) && !(locked_ && now - t_locked_note_ < 4500) ? 500 : 33;
   if (t_draw_ && now - t_draw_ < every) { device(now); return; }
   t_draw_ = now; compose(now); device(now);
-  List& l = screen_.begin(); hits_.n = 0; draw_hoist(view, l, hits_); screen_.end();
+  List& l = screen_.begin(); hits_.n = 0; face::P q{l, hits_, view, vm, &home_view_}; draw_face(face_, q); screen_.end();
 }
 }}

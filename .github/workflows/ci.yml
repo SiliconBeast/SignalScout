@@ -44,6 +44,7 @@ jobs:
         run: |
           mkdir -p shots
           .pio/build/sim/program --shots shots
+          for f in sentence traces ember; do mkdir -p shots/$f; .pio/build/sim/program --shots shots/$f --face $f; done
           test "$(ls shots/*.png | wc -l)" -ge 120
       - uses: actions/upload-artifact@v7
         with:

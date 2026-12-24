@@ -8,6 +8,9 @@
 #include <memory>
 #include <vector>
 #include "sim.h"
+#include "face.h"
+#include <math.h>
+#include <strings.h>
 #ifdef SS_SDL
 #include <SDL2/SDL.h>
 #endif
@@ -47,18 +50,24 @@ static bool write_png(const std::string& path, const uint16_t* fb) {
 }
 
 // ---------------------------------------------------------------- every state
-static const char* dir; static int bad = 0, made = 0; static const char* only = nullptr;
+static const char* dir; static int bad = 0, made = 0; static const char* only = nullptr; static int wear = -1; // wear: draw everything in this face
 using Fn = std::function<void(Sim&)>;
 // Prepares a used device, runs the story, takes the picture. `expect` names the page it must end on.
 static void scene(const char* name, int expect, const Fn& before, const Fn& story) {
   if (only && !strstr(name, only)) return;
   auto s = std::make_unique<Sim>(); s->used(); s->pressure(); if (before) before(*s);
+  if (wear >= 0 && s->rig.flash.data.count("settings")) s->rig.flash.data["settings"] += "\nface=" + std::to_string(wear) + "\n";
   s->step(9000); if (story) story(*s);
   s->ui.still = true; s->step(120); made++;
   if (expect >= 0 && s->ui.page() != expect) { fprintf(stderr, "%s: on page %d, expected %d\n", name, s->ui.page(), expect); bad++; }
   const gfx::List& l = s->ui.screen().shown(); auto fault = [&](const char* what, const char* t) { fprintf(stderr, "%s: %s %s\n", name, what, t); bad++; };
   if (l.full()) fault("drawing list is full", "");
-  for (int i = 0; i < l.size(); i++) { const gfx::Op& o = l.op(i); if (o.type != gfx::OP_TEXT) continue; float w = gfx::text_width(o.text.font, o.text.size, l.str(o)); if (o.text.size < 17) fault("text under 17 px:", l.str(o)); if (o.text.x < 0 || o.text.x + w > gfx::W + 0.5f || o.text.base > gfx::H - 3) fault("text off the edge:", l.str(o)); }
+  for (int i = 0; i < l.size(); i++) { const gfx::Op& o = l.op(i); if (o.type != gfx::OP_TEXT) continue; float w = gfx::text_width(o.text.font, o.text.size, l.str(o)); if (o.text.size < 17 && s->ui.view.layout != L_FACES) fault("text under 17 px:", l.str(o)); if (o.text.x < 0 || o.text.x + w > gfx::W + 0.5f || o.text.base > gfx::H - 3) fault("text off the edge:", l.str(o)); }
+  const View& o = s->ui.view; if (o.n && o.sel < o.n && o.it[o.sel].act != A_NONE && !s->ui.banner() && o.layout != L_DIM) { bool there = false; for (int i = 0; i < s->ui.hits().n; i++) there |= s->ui.hits().h[i].item == o.sel; if (!there) fault("the lit item is not on the screen:", o.it[o.sel].big); }
+  if (!s->ui.banner() && s->ui.view.layout != L_FACES) for (int i = 0; i < l.size(); i++) for (int j = 0; j < i; j++) { // words on top of words
+    const gfx::Op &a = l.op(i), &b = l.op(j); if (a.type != gfx::OP_TEXT || b.type != gfx::OP_TEXT) continue;
+    auto wide = [&](const gfx::Op& o) { return gfx::text_width(o.text.font, o.text.size, l.str(o)); }; float x = fminf(a.text.x + wide(a), b.text.x + wide(b)) - fmaxf(a.text.x, b.text.x), y = fminf(a.text.base + a.text.size * .1f, b.text.base + b.text.size * .1f) - fmaxf(a.text.base - a.text.size * .7f, b.text.base - b.text.size * .7f);
+    if (x > 2 && y > 2) fault("words overlap:", (std::string(l.str(a)) + " / " + l.str(b)).c_str()); }
   for (int i = 0; i < s->ui.hits().n; i++) { const auto& h = s->ui.hits().h[i]; if (h.r.w < 44 || (h.r.h < 44 && h.item != HIT_QUICK)) { char b[60]; snprintf(b, sizeof b, "item %d, %d x %d", h.item, h.r.w, h.r.h); fault("touch area under 44 px:", b); } }
   if (!write_png(std::string(dir) + "/" + name + ".png", s->panel.fb)) bad++;
 }
@@ -68,13 +77,16 @@ static void set(Sim& s, const std::function<void(Settings&)>& f) { Cmd c(CMD_SET
 static void calm(Sim& s) { s.step(4500); s.press(KEY_SIDE); if (s.ui.page() != P_HOME) s.press(KEY_SIDE); }
 static void open(Sim& s, uint8_t p, int32_t a = 0, uint32_t ms = 400) { s.ui.open(p, a); s.step(ms); }
 
+static void item(Sim& s, int i) { const Hits& h = s.ui.hits(); for (int k = 0; k < h.n; k++) if (h.h[k].item == i) { s.tap(h.h[k].r.x + h.h[k].r.w / 2, h.h[k].r.y + h.h[k].r.h / 2); s.step(400); return; } } // taps the item, wherever this face puts it
+
 static int shots() {
   Fn none; auto uses = [](int u) { return [u](Sim& s) { char b[80]; snprintf(b, sizeof b, "use=%d\nflag0=%d\nflag1=%d\nflag2=%d\n", u, USE_FLAGS[u][0], USE_FLAGS[u][1], USE_FLAGS[u][2]); s.used(b); }; };
   // start-up
   scene("001_boot", -1, [](Sim& s) { s.rig.flash.data.clear(); }, nullptr);
   { auto s = std::make_unique<Sim>(); s->used(); s->step(1100); s->ui.still = true; if (!only) { write_png(std::string(dir) + "/001_boot.png", s->panel.fb); } }
   scene("002_first_use", P_USE, [](Sim& s) { s.rig.flash.data.clear(); }, nullptr);
-  scene("003_home_new", P_HOME, [](Sim& s) { s.rig.flash.data.clear(); s.rig.gnss.silent = true; s.svc.house.plog = wx::PressureLog(); }, [](Sim& s) { s.press(KEY_A); });
+  scene("0025_first_face", P_FACE, [](Sim& s) { s.rig.flash.data.clear(); }, [](Sim& s) { s.press(KEY_A); });
+  scene("003_home_new", P_HOME, [](Sim& s) { s.rig.flash.data.clear(); s.rig.gnss.silent = true; s.svc.house.plog = wx::PressureLog(); }, [](Sim& s) { s.press(KEY_A); for (int i = 0; i < wear; i++) s.press(KEY_RIGHT); s.press(KEY_A); });
   // Home
   scene("010_home_everyday", P_HOME, none, [](Sim& s) { sams(s); online(s); calm(s); });
   scene("011_home_message", P_HOME, none, [](Sim& s) { sams(s); online(s); calm(s); s.text(0xB7C4, "Camp is at waypoint 2"); s.press(KEY_DOWN); s.press(KEY_A); s.press(KEY_DOWN); });
@@ -123,7 +135,7 @@ static int shots() {
   scene("073_places", P_PLACES, none, [](Sim& s) { open(s, P_PLACES); });
   scene("074_places_none", P_PLACES, [](Sim& s) { s.rig.flash.data["places"] = ""; }, [](Sim& s) { open(s, P_PLACES); });
   scene("075_place", P_PLACE, none, [](Sim& s) { open(s, P_PLACES); s.press(KEY_A); });
-  scene("076_places_full", P_NOSAVE, [](Sim& s) { std::string t; for (int i = 1; i <= 16; i++) t += "Place " + std::to_string(i) + ",53.5" + std::to_string(200 + i * 13) + ",-113.53\n"; s.rig.flash.data["places"] = t; }, [](Sim& s) { open(s, P_QUICK); for (int i = 0; i < 3; i++) s.press(KEY_DOWN); s.press(KEY_A, 400); });
+  scene("076_places_full", P_NOSAVE, [](Sim& s) { std::string t; for (int i = 1; i <= 16; i++) t += "Place " + std::to_string(i) + ",53.5" + std::to_string(200 + i * 13) + ",-113.53\n"; s.rig.flash.data["places"] = t; }, [](Sim& s) { open(s, P_QUICK); item(s, 9); });
   scene("077_save_no_gps", P_NOSAVE, [](Sim& s) { s.rig.gnss.silent = true; }, [](Sim& s) { open(s, P_PLACES); for (int i = 0; i < 5; i++) s.press(KEY_DOWN); s.press(KEY_A, 400); });
   scene("078_places_no_position", P_PLACES, [](Sim& s) { s.rig.gnss.silent = true; s.rig.flash.data.erase("last"); }, [](Sim& s) { open(s, P_PLACES); });
   scene("079_places_sixteen", P_PLACES, [](Sim& s) { std::string t; for (int i = 1; i <= 16; i++) t += "Place " + std::to_string(i) + ",53.5" + std::to_string(200 + i * 13) + ",-113.53\n"; s.rig.flash.data["places"] = t; }, [](Sim& s) { open(s, P_PLACES); for (int i = 0; i < 9; i++) s.press(KEY_DOWN); });
@@ -172,7 +184,7 @@ static int shots() {
   scene("135_update_went_back", P_UPDATE, [](Sim& s) { s.rig.sys.back = true; }, nullptr);
   scene("136_update_newest", P_UPDATE, none, [](Sim& s) { s.ui.open(P_UPDATE); Event e(EV_OTA, s.rig.clk.ms); e.u.ota.state = OTA_UP_TO_DATE; s.bus.events.push(e); s.step(100); });
   // setup
-  for (auto& q : std::vector<std::pair<const char*, int>>{{"140_setup", P_SETUP}, {"141_setup_screen", P_SCREEN}, {"142_setup_wifi_off", P_WIFI}, {"144_setup_radio", P_RADIO}, {"145_setup_units", P_UNITS}, {"146_setup_card", P_CARD}, {"147_setup_about", P_ABOUT}, {"148_setup_face", P_FACE}}) scene(q.first, q.second, none, [q](Sim& s) { open(s, (uint8_t)q.second); if (q.second != P_SETUP) s.press(KEY_DOWN); });
+  for (auto& q : std::vector<std::pair<const char*, int>>{{"140_setup", P_SETUP}, {"141_setup_screen", P_SCREEN}, {"142_setup_wifi_off", P_WIFI}, {"144_setup_radio", P_RADIO}, {"145_setup_units", P_UNITS}, {"146_setup_card", P_CARD}, {"147_setup_about", P_ABOUT}, {"148_setup_face", P_FACE}, {"1485_setup_by_itself", P_WHEN}}) scene(q.first, q.second, none, [q](Sim& s) { open(s, (uint8_t)q.second); if (q.second != P_SETUP) s.press(KEY_DOWN); });
   scene("143_setup_wifi", P_WIFI, none, [](Sim& s) { online(s); s.step(5000); open(s, P_WIFI); });
   scene("149_wifi_unknown", P_WIFI, [](Sim& s) { s.rig.net.offline = true; }, [](Sim& s) { set(s, [](Settings& q) { q.wifi = true; }); open(s, P_WIFI, 0, 16000); });
   // power and parts
@@ -207,7 +219,7 @@ static int shots() {
 }
 
 int main(int argc, char** argv) {
-  if (argc >= 3 && !strcmp(argv[1], "--shots")) { dir = argv[2]; if (argc > 3) only = argv[3]; return shots(); }
+  if (argc >= 3 && !strcmp(argv[1], "--shots")) { dir = argv[2]; for (int i = 3; i < argc; i++) if (!strcmp(argv[i], "--face") && i + 1 < argc) { i++; for (int f = 0; f < FACE_COUNT; f++) if (!strcasecmp(argv[i], face::NAME[f])) wear = f; } else only = argv[i]; return shots(); }
 #ifdef SS_SDL
   SDL_Init(SDL_INIT_VIDEO); SDL_Window* w = SDL_CreateWindow("Signal Scout", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, gfx::W, gfx::H, 0); SDL_Renderer* r = SDL_CreateRenderer(w, -1, 0); SDL_Texture* t = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, gfx::W, gfx::H);
   auto s = std::make_unique<Sim>(); s->used(); s->pressure(); s->rig.lora.peer = true; s->rig.lora.peer_every = 60000; bool lock = false; uint32_t last = SDL_GetTicks();

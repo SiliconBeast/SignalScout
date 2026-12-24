@@ -554,10 +554,10 @@ void MeshSvc::tick(uint32_t now) {
 // ---------------------------------------------------------------- storage
 int settings_to_text(const Settings& s, char* out, int cap) {
   return snprintf(out, (size_t)cap, "brightness=%u\nhaptics=%u\nsiren=%u\nmetric=%u\ngnss_psm=%u\nlogging=%u\nlora_channel=%u\nlora_power=%u\nmesh=%u\n"
-                  "setup_done=%u\nuse=%u\nface=%u\nflag0=%u\nflag1=%u\nflag2=%u\naod=%u\nscreen_off_s=%u\nsaver=%u\nwifi=%u\nauto_update=%u\ntz_min=%d\n"
+                  "setup_done=%u\nuse=%u\nface=%u\nauto_face=%u\nwhen0=%u\nwhen1=%u\nwhen2=%u\nwhen3=%u\nflag0=%u\nflag1=%u\nflag2=%u\naod=%u\nscreen_off_s=%u\nsaver=%u\nwifi=%u\nauto_update=%u\ntz_min=%d\n"
                   "level_p=%d\nlevel_r=%d\nname=%s\nplace_a=%s\nplace_b=%s\n",
                   s.brightness, s.haptics, s.siren, s.metric, s.gnss_psm, s.logging, s.lora_channel, s.lora_power, s.mesh,
-                  s.setup_done, s.use, s.face, s.flags[0], s.flags[1], s.flags[2], s.aod, s.screen_off_s, s.saver, s.wifi, s.auto_update, s.tz_min,
+                  s.setup_done, s.use, s.face, s.auto_face, s.when[0], s.when[1], s.when[2], s.when[3], s.flags[0], s.flags[1], s.flags[2], s.aod, s.screen_off_s, s.saver, s.wifi, s.auto_update, s.tz_min,
                   s.level_p, s.level_r, s.name, s.label[0], s.label[1]);
 }
 void settings_from_text(const char* t, Settings& s) {
@@ -583,6 +583,8 @@ void settings_from_text(const char* t, Settings& s) {
     else if (!strcmp(key, "setup_done")) s.setup_done = val != 0;
     else if (!strcmp(key, "use")) s.use = (uint8_t)in(0, USE_COUNT - 1);
     else if (!strcmp(key, "face")) s.face = (uint8_t)in(0, FACE_COUNT - 1);
+    else if (!strcmp(key, "auto_face")) s.auto_face = val != 0;
+    else if (!strncmp(key, "when", 4) && key[4] >= '0' && key[4] <= '3' && !key[5]) s.when[key[4] - '0'] = (uint8_t)in(0, FACE_COUNT - 1);
     else if (!strncmp(key, "flag", 4) && key[4] >= '0' && key[4] <= '2' && !key[5]) s.flags[key[4] - '0'] = (uint8_t)in(0, FL_COUNT - 1);
     else if (!strcmp(key, "aod")) s.aod = val != 0;
     else if (!strcmp(key, "screen_off_s")) s.screen_off_s = (uint8_t)in(10, 240);
@@ -621,7 +623,7 @@ void StoreSvc::load_names(char* text) {
 }
 // Everything you would miss lives inside the device. A card from firmware 1.1 is read once.
 void StoreSvc::load() {
-  char buf[1024]; int n;
+  char buf[1200]; int n;
   if (!loaded_) {
     if ((n = hal_.flash->read("settings", buf, sizeof buf - 1)) >= 0) { buf[n] = 0; settings_from_text(buf, sh_.settings); }
     if ((n = hal_.flash->read("places", buf, sizeof buf - 1)) >= 0) { buf[n] = 0; load_places(buf); }
@@ -635,7 +637,7 @@ void StoreSvc::load() {
   if (hal_.flash->read("settings", buf, 1) < 0 && (n = hal_.storage->read("/settings.txt", buf, sizeof buf - 1)) > 0) { buf[n] = 0; settings_from_text(buf, sh_.settings); save_settings(); }
   if (hal_.flash->read("places", buf, 1) < 0 && (n = hal_.storage->read("/waypoints.csv", buf, sizeof buf - 1)) > 0) { buf[n] = 0; load_places(buf); save_waypoints(); }
 }
-void StoreSvc::save_settings() { char buf[640]; settings_to_text(sh_.settings, buf, sizeof buf); hal_.flash->write("settings", buf); }
+void StoreSvc::save_settings() { char buf[800]; settings_to_text(sh_.settings, buf, sizeof buf); hal_.flash->write("settings", buf); }
 void StoreSvc::save_waypoints() {
   char buf[1024]; int o = 0; buf[0] = 0;
   for (int i = 0; i < n_wp_; i++) o += snprintf(buf + o, sizeof buf - (size_t)o, "%s,%.7f,%.7f\n", wps_[i].name, wps_[i].lat, wps_[i].lon);

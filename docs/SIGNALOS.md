@@ -6,11 +6,26 @@ The interface of Signal Scout. Everything in it is drawn for this product: icons
 
 ## Ideas behind it
 
-1. **Flags on a rope.** The default face, Hoist, hangs what matters as flags. The shape says what kind of thing it is: a swallowtail needs you, a square is information, a pennant is a tool or a way to go. Amber is what the A button does.
+1. **What matters comes first.** Something that needs you, then something running, then your own three flags. Every face keeps that order.
 2. **Every action works with buttons and with touch.**
 3. **Honest.** It says where a number comes from and what is missing. Sweep says "Not Wi-Fi", never "bug found". "Reached Sam" means Sam's device answered; "Sam is coming" means Sam pressed the button.
 4. **SOS cannot be locked out.** It works from any screen, locked, with the mesh turned off and without GPS.
 5. **Quiet.** One banner per tool every 45 s, small news only on Home, the rest in "What you missed".
+
+## Faces
+
+| Face | How it talks | What the A button does is |
+|---|---|---|
+| Hoist (default) | Flags on a rope. A swallowtail needs you, a square is information, a pennant is a tool or a way to go | amber |
+| Sentence | Tells you in words. Bright words are facts and can be tapped, quiet words hold them together | the word in the block |
+| Traces | One unbroken line per signal, and the line draws the thing it is about. One colour per tool | the coloured line |
+| Ember | Red and dim, for the dark. Solid shapes; brighter means closer, stronger or lit. The torch starts red | the filled shape |
+
+![Hoist](screenshots/073_places.png) ![Sentence](screenshots/sentence/073_places.png) ![Traces](screenshots/traces/073_places.png) ![Ember](screenshots/ember/073_places.png)
+
+All four show the same screens with the same data, and the buttons do the same things. Start-up, the first question, choosing a face and SOS look the same everywhere.
+
+Choose a face at first start or in Setup > Face: Left and Right show each one on your own Home, A uses it. "By itself" switches for you: most of the day, on known Wi-Fi, out walking without Wi-Fi, and after dark (from the sun where you are). It only changes while the screen is dimmed, never while you use it.
 
 ## Buttons
 
@@ -73,6 +88,6 @@ Share starts a hotspot `SignalScout-XXXX` and shows a code to join it. `http://1
 
 ## How it is built
 
-`Event`s from the services go into a model (`vm`), the model into a `View` (what a screen says and does, `screens.cpp`), and a face draws the `View` (`hoist.cpp`). `ui.cpp` handles buttons, touch, interruptions and sleep. More faces (Sentence, Traces, Ember) are further drawings of the same views.
+`Event`s from the services go into a model (`vm`), the model into a `View` (what a screen says and does, `screens.cpp`), and a face draws the `View` (`hoist.cpp`, `sentence.cpp`, `traces.cpp`, `ember.cpp`; `shared.cpp` has what looks the same in all of them). `ui.cpp` handles buttons, touch, interruptions and sleep. A new face is one more function that draws a `View`, plus a line in `draw_face`.
 
-The renderer (`ss_gfx`) keeps a list of shapes and words. Each frame it compares the list with the last one and redraws only what changed, in 40-row bands. Letters, numerals and icons are outlines filled at any size, about 87 KB for everything; there are no bitmaps and no widget library. Regenerate them with `tools/gen_outlines.py`.
+The renderer (`ss_gfx`) keeps a list of shapes and words. Each frame it compares the list with the last one and redraws only what changed, in 40-row bands. Letters, numerals and icons are outlines filled at any size, about 260 KB for everything; there are no bitmaps and no widget library. Regenerate them with `tools/gen_outlines.py`.

@@ -4,6 +4,7 @@
 #include "geo.h"
 #include "weather.h"
 #include "correlate.h"
+#include "face.h"
 #include "clock.h"
 #include <math.h>
 #include <stdlib.h>
@@ -23,7 +24,7 @@ int tool_of(uint8_t p) {
     case P_WHERE: case P_NAME: case P_PLACES: case P_PLACE: case P_NOSAVE: case P_GO: case P_THERE: return T_GO;
     case P_MESH: case P_PEOPLE: case P_PERSON: case P_REPLY: case P_SENT: case P_ASKED: case P_ALERT: return T_MESH;
     case P_SKY: return T_SKY; case P_ASK: return T_ASK; case P_LEVEL: return T_LEVEL; case P_TORCH: return T_TORCH; case P_SHARE: return T_SHARE; case P_UPDATE: return T_UPDATE;
-    case P_SETUP: case P_SCREEN: case P_WIFI: case P_RADIO: case P_UNITS: case P_CARD: case P_ABOUT: case P_FACE: case P_FLAGS: return T_SETUP;
+    case P_SETUP: case P_SCREEN: case P_WIFI: case P_RADIO: case P_UNITS: case P_CARD: case P_ABOUT: case P_FACE: case P_WHEN: case P_FLAGS: return T_SETUP;
     default: return -1;
   }
 }
@@ -63,7 +64,7 @@ static void flag(const Ctx& c, View& o, uint8_t f) {
     case FL_PLACES: {
       int k = v.nearest(); if (k < 0) { Item& i = o.add("Save a place", A_SAVE); put(i.small, "%s", "So you can get back to it"); i.icon = IC_GO; put(i.val, "%s", "No places"); return; }
       const Waypoint& w = v.wp[k]; Item& i = o.add(w.name, OPEN(P_PLACE, k)); i.icon = IC_GO;
-      if (v.have_pos) { float d = v.dist_to(w.lat, w.lon); put(i.big, "%s", fmt_dist(v, d, b, sizeof b)); if (d < 15) { put(i.big, "%s", w.name); put(i.small, "%s", "You are here"); } else put(i.small, "To %s, %s", w.name, wind_word(v.bearing_to(w.lat, w.lon))); } else put(i.small, "%s", "Waiting for GPS");
+      if (v.have_pos) { float d = v.dist_to(w.lat, w.lon); put(i.big, "%s", fmt_dist(v, d, b, sizeof b)); if (d < 15) { put(i.big, "%s", w.name); put(i.small, "%s", "You are here"); } else { float g = v.bearing_to(w.lat, w.lon); put(i.small, "To %s, %s", w.name, wind_word(g)); i.has_deg = true; i.deg = g; } } else put(i.small, "%s", "Waiting for GPS");
       put(i.val, "%s", i.big); return; }
     case FL_WIFI: {
       Item& i = o.add("Wi-Fi", OPEN(P_CHAN)); i.icon = IC_AIR; if (!v.wifi_looks) put(i.small, "%s", "Looking"); else if (!v.n_net) put(i.small, "%s", "No networks here");
@@ -180,7 +181,7 @@ static void places(const Ctx& c, View& o) {
   o.layout = L_STACK; o.head(IC_GO, "Go", r); int x[Vm::MAX_PLACES]; for (int i = 0; i < v.n_wp; i++) x[i] = i;
   if (v.have_pos) for (int i = 1; i < v.n_wp; i++) for (int j = i; j > 0 && v.dist_to(v.wp[x[j]].lat, v.wp[x[j]].lon) < v.dist_to(v.wp[x[j - 1]].lat, v.wp[x[j - 1]].lon); j--) { int t = x[j]; x[j] = x[j - 1]; x[j - 1] = t; }
   for (int k = 0; k < v.n_wp; k++) { const Waypoint& w = v.wp[x[k]]; Item& i = o.add(w.name, OPEN(P_PLACE, x[k])); i.key = (uint32_t)(x[k] + 1);
-    if (v.have_pos) { char d[16]; float g = v.bearing_to(w.lat, w.lon); put(i.big, "%s", fmt_dist(v, v.dist_to(w.lat, w.lon), d, sizeof d)); put(i.small, "%s, %s", w.name, geo::cardinal(g)); i.has_deg = true; i.deg = g; } else put(i.small, "%s", "Waiting for GPS"); }
+    if (v.have_pos) { char d[16]; float g = v.bearing_to(w.lat, w.lon); put(i.big, "%s", fmt_dist(v, v.dist_to(w.lat, w.lon), d, sizeof d)); put(i.small, "%s, %s", w.name, geo::cardinal(g)); i.has_deg = true; i.deg = g; } else { put(i.small, "%s", "Waiting for GPS"); i.icon = IC_GO; } }
   o.foot("Where I am", OPEN(P_WHERE)); o.foot("Save here", A_SAVE);
 }
 static void place(const Ctx& c, int32_t k, View& o) {
@@ -228,7 +229,7 @@ static void chat(const Ctx& c, View& o) {
 }
 static void people(const Ctx& c, View& o) {
   const Vm& v = c.v; if (!v.s.mesh) { mesh_off(o); return; } o.left = P_MESH; int x[Vm::MAX_FRIENDS]; v.order_friends(x); char r[12]; o.layout = L_STACK;
-  for (int k = 0; k < v.n_fr; k++) { const Friend& f = v.fr[x[k]]; if (!f.t_heard) continue; char w[64]; where_text(v, f, w, sizeof w); Item& i = o.add(v.who(f.id), OPEN(P_PERSON, f.id)); put(i.small, "%s", w); i.key = f.id; if (f.sos) { i.shape = SWALLOW; i.tone = RED; } }
+  for (int k = 0; k < v.n_fr; k++) { const Friend& f = v.fr[x[k]]; if (!f.t_heard) continue; char w[64]; where_text(v, f, w, sizeof w); Item& i = o.add(v.who(f.id), OPEN(P_PERSON, f.id)); put(i.small, "%s", w); i.icon = IC_MESH; i.key = f.id; if (f.sos) { i.shape = SWALLOW; i.tone = RED; } }
   if (!o.n) { say(o, IC_MESH, "Who is near", SQUARE, "Nobody yet", "Everyone on your channel shows up here once heard.", "Say hi", A_SAY, (int32_t)mesh::BROADCAST | (99 << 16), "Back"); return; }
   snprintf(r, sizeof r, "%d", o.n); o.head(IC_MESH, "Who is near", r); o.foot("Messages", A_SWAP, P_MESH); o.foot("Ask where", A_ASK_POS, mesh::BROADCAST);
 }
@@ -265,7 +266,7 @@ static void ask(const Ctx& c, View& o) {
   const Vm& v = c.v; o.layout = L_STACK; o.head(IC_ASK, "Ask me"); char q[34]; int k = -1; for (int i = 0; i < v.n_wp; i++) if (!strcmp(v.wp[i].name, "Truck")) k = i; if (k < 0) k = v.nearest();
   if (k >= 0) { snprintf(q, sizeof q, "Where is %s?", v.wp[k].name); o.add(q, A_GO_PLACE, k); } else o.add("Where am I?", OPEN(P_WHERE));
   o.add(v.have_wx && v.wx.cond == wx::SNOW ? "When does snow stop?" : v.have_wx && v.wx.cond == wx::RAIN ? "When does rain stop?" : "Will it stay dry?", OPEN(P_SKY));
-  o.add(v.sled ? "Any odd signals here?" : "Anything new near me?", OPEN(v.sled ? P_SWEEP : P_BT)); o.add("Who is near me?", OPEN(P_PEOPLE)); o.add("Which Wi-Fi channel?", OPEN(P_CHAN)); for (int i = 0; i < o.n; i++) o.it[i].shape = PENNANT;
+  o.add(v.sled ? "Any odd signals here?" : "Anything new near me?", OPEN(v.sled ? P_SWEEP : P_BT)); o.add("Who is near me?", OPEN(P_PEOPLE)); o.add("Which Wi-Fi channel?", OPEN(P_CHAN)); static const uint8_t ic[] = {IC_GO, IC_SKY, IC_SWEEP, IC_MESH, IC_AIR}; for (int i = 0; i < o.n; i++) { o.it[i].shape = PENNANT; o.it[i].icon = i == 2 && !v.sled ? (uint8_t)IC_BT : ic[i]; }
 }
 static void sky(const Ctx& c, View& o) {
   const Vm& v = c.v; char b[40], t[16]; bool fresh = v.have_wx && v.now - v.t_wx < 6 * 3600000u;
@@ -311,15 +312,15 @@ static void update(const Ctx& c, View& o) {
 // ---------------------------------------------------------------- Setup
 static Item& row(View& o, const char* l, const char* val, uint8_t act = A_NONE, int32_t arg = 0) { Item& i = o.add(l, act, arg); put(i.val, "%s", val); return i; }
 static const char* onoff(bool b) { return b ? "On" : "Off"; }
-static const char* const FACE_NAMES[] = {"Hoist", "Sentence", "Traces", "Ember"};
 static const uint8_t DIMS[] = {15, 30, 60, 120, 240};
 static void dim_text(uint8_t s, char* b, size_t n) { if (s < 60) snprintf(b, n, "%d s", s); else snprintf(b, n, "%d min", s / 60); }
 static void zone_text(int m, char* b, size_t n) { int a = abs(m); if (a % 60) snprintf(b, n, "UTC%c%d:%02d", m < 0 ? '-' : '+', a / 60, a % 60); else snprintf(b, n, "UTC%c%d", m < 0 ? '-' : '+', a / 60); }
 static void setup(const Ctx& c, uint8_t page, View& o) {
   const Vm& v = c.v; const Settings& s = v.s; char b[24]; o.layout = L_ROWS;
   switch (page) {
-    case P_SETUP: o.head(IC_SETUP, "Setup"); row(o, "Face", FACE_NAMES[s.face], OPEN(P_FACE)); row(o, "Your three flags", "", OPEN(P_FLAGS)); snprintf(b, sizeof b, "%d%%", s.brightness); row(o, "Screen and sound", b, OPEN(P_SCREEN)); row(o, "Wi-Fi", !s.wifi ? "Off" : v.wifi.state == NET_ONLINE ? v.wifi.ssid : "Not joined", OPEN(P_WIFI));
+    case P_SETUP: o.head(IC_SETUP, "Setup"); row(o, "Face", s.auto_face ? "By itself" : face::NAME[s.face], OPEN(P_FACE)); row(o, "Your three flags", "", OPEN(P_FLAGS)); snprintf(b, sizeof b, "%d%%", s.brightness); row(o, "Screen and sound", b, OPEN(P_SCREEN)); row(o, "Wi-Fi", !s.wifi ? "Off" : v.wifi.state == NET_ONLINE ? v.wifi.ssid : "Not joined", OPEN(P_WIFI));
       snprintf(b, sizeof b, "Channel %d", s.lora_channel + 1); row(o, "Radio and GPS", b, OPEN(P_RADIO)); row(o, "Units and time", s.metric ? "Metric" : "Imperial", OPEN(P_UNITS)); row(o, "Card", !v.card ? "No card" : s.logging ? "Logging" : "In", OPEN(P_CARD)); row(o, "About", SS_FW_VERSION, OPEN(P_ABOUT)); return;
+    case P_WHEN: o.head(IC_SETUP, "Switch by itself"); row(o, "Switch by itself", onoff(s.auto_face), A_STEP, S_AUTOFACE); { static const char* w[] = {"Most of the day", "On known Wi-Fi", "Walking, no Wi-Fi", "After dark"}; for (int i = 0; i < 4; i++) row(o, w[i], face::NAME[s.when[i]], A_STEP, S_WHEN + i); } put(o.body, "%s", s.auto_face ? "It changes while the screen is dimmed, never while you use it." : "Turn it on and it picks the face for you."); return;
     case P_SCREEN: o.head(IC_SETUP, "Screen and sound"); snprintf(b, sizeof b, "%d%%", s.brightness); row(o, "Brightness", b, A_STEP, S_BRIGHT); dim_text(s.screen_off_s, b, sizeof b); row(o, "Dims after", b, A_STEP, S_DIM_AFTER); row(o, "Time when dimmed", onoff(s.aod), A_STEP, S_AOD); row(o, "Buzz", onoff(s.haptics), A_STEP, S_BUZZ); row(o, "SOS siren", onoff(s.siren), A_STEP, S_SIREN); put(o.body, "%s", s.siren ? "Left and right change the lit line." : "SOS still sends with the siren off."); return;
     case P_WIFI: { o.head(IC_AIR, "Wi-Fi"); const NetStatus& w = v.wifi;
       if (s.wifi && (w.state == NET_NO_NETWORK || w.state == NET_FAILED)) { say(o, IC_AIR, "Wi-Fi", SQUARE, w.known ? "No known network here" : "No networks saved", w.known ? "Looking again in 2 minutes. Time comes from GPS until then." : "Add one from your phone, in Share.", "Add a network", OPEN(P_SHARE), "Turn Wi-Fi off", A_STEP, S_WIFI); return; }
@@ -334,9 +335,9 @@ static void setup(const Ctx& c, uint8_t page, View& o) {
     default: return;
   }
 }
-static void face_page(const Ctx& c, View& o) {
-  static const char* d[] = {"Bold flags. Reads from far away", "Just tells you", "Live signals, one at a time", "Red and dim, for after dark"}; o.layout = L_STACK; o.head(IC_SETUP, "Face");
-  for (int i = 0; i < FACE_COUNT; i++) { Item& t = o.add(FACE_NAMES[i], i == c.v.s.face ? (uint8_t)A_BACK : (uint8_t)A_NONE); put(t.small, "%s", i == c.v.s.face ? "In use. Bold flags" : d[i]); if (i != FACE_HOIST) { t.tone = DIMMED; put(t.small, "%s", "Not ready yet"); } }
+static void face_page(const Ctx& c, int32_t arg, View& o) { // arg: the face you are looking at + 1
+  int f = arg ? (arg - 1) % FACE_COUNT : c.face; const Settings& s = c.v.s; o.layout = L_FACES; o.back = 0; o.pick = (uint8_t)f; char b[34]; bool in_use = !s.auto_face && s.face == f;
+  snprintf(b, sizeof b, in_use ? "Keep %s" : "Use %s", face::NAME[f]); o.add(b, A_FACE, f); o.add("By itself", OPEN(P_WHEN)); if (s.auto_face) put(o.body, "%s", "This ends switching by itself");
 }
 static void flags_page(const Ctx& c, View& o) {
   static const struct { const char *n, *d; uint8_t ic; } F[FL_COUNT] = {{"Friends", "Last message", IC_MESH}, {"Sky", "Now and next", IC_SKY}, {"Places", "Nearest saved place", IC_GO}, {"Wi-Fi", "Best channel", IC_AIR}, {"Bluetooth", "New things nearby", IC_BT}, {"Signals", "Anything unexplained", IC_SWEEP}, {"Torch", "One press light", IC_TORCH}, {"Ask", "Your questions", IC_ASK}, {"Log", "What is being saved", IC_SHARE}};
@@ -370,14 +371,14 @@ void build(uint8_t page, int32_t arg, const Ctx& c, View& o) {
     case P_TOOLS: o.layout = L_TILES; o.back = 0; for (int i = 0; i < T_COUNT; i++) o.add(TOOLS[i].name, OPEN(TOOLS[i].page)).icon = TOOLS[i].icon; break;
     case P_HOLD: hold(c, arg, o); break;
     case P_FLAGS: flags_page(c, o); break;
-    case P_MISSED: if (!c.n_missed) { say(o, IC_MESH, "Missed", SQUARE, "Nothing missed", "What you did not look at in time waits here.", "Back", A_BACK, 0); break; } o.layout = L_STACK; snprintf(b, sizeof b, "%d", c.n_missed); o.head(IC_MESH, "You missed", b); for (int i = c.n_missed - 1; i >= 0; i--) { const Missed& m = c.missed[i]; Item& t = o.add(m.big, A_OPEN, open_arg(m.page, m.arg)); char k[12]; put(t.small, "%.48s, %s", m.small, fmt_clock(v, m.t, k, sizeof k)); if (m.page == P_MESH) t.shape = SWALLOW; } o.foot("Clear all", A_CLEAR_MISSED); break;
+    case P_MISSED: if (!c.n_missed) { say(o, IC_MESH, "Missed", SQUARE, "Nothing missed", "What you did not look at in time waits here.", "Back", A_BACK, 0); break; } o.layout = L_STACK; snprintf(b, sizeof b, "%d", c.n_missed); o.head(IC_MESH, "You missed", b); for (int i = c.n_missed - 1; i >= 0; i--) { const Missed& m = c.missed[i]; Item& t = o.add(m.big, A_OPEN, open_arg(m.page, m.arg)); char k[12]; put(t.small, "%.48s, %s", m.small, fmt_clock(v, m.t, k, sizeof k)); t.icon = m.icon; if (m.page == P_MESH) t.shape = SWALLOW; } o.foot("Clear all", A_CLEAR_MISSED); break;
     case P_QUICK: quick(c, o); break;
     case P_AIR: air(c, o); break; case P_NET: net_page(c, o); break; case P_CHAN: chan(c, o); break; case P_BT: bt(c, o); break; case P_BLE: ble_page(c, o); break; case P_FIND: find(c, o); break; case P_SWEEP: sweep(c, o); break;
     case P_WHERE: where(c, o); break; case P_NAME: name_page(c, arg, o); break; case P_PLACES: places(c, o); break; case P_PLACE: place(c, arg, o); break; case P_GO: go_page(c, o); break; case P_THERE: there(c, o); break;
     case P_NOSAVE: if (arg == 2) { put(o.right, "%d of %d", Vm::MAX_PLACES, Vm::MAX_PLACES); say(o, IC_GO, "Go", SWALLOW, "That is 16 places", "It cannot hold more. Delete one you no longer need, then save again.", "Pick one to delete", OPEN(P_PLACES), "Not now"); } else { no_gps(c, o, "Save place"); put(o.big, "%s", v.gps() ? "GPS is back" : "No GPS yet"); if (v.gps()) { put(o.body, "%s", "You can save this place now."); o.n = 0; o.blink = false; o.add("Save here", A_SAVE); o.add("Back", A_BACK); } } break;
     case P_MESH: chat(c, o); break; case P_PEOPLE: people(c, o); break; case P_PERSON: person(c, arg, o); break; case P_REPLY: if (!v.s.mesh) mesh_off(o); else reply(c, arg, o); break; case P_SENT: sent(c, o); break; case P_ASKED: asked(c, arg, o); break; case P_ALERT: alert(c, o); break;
     case P_ASK: ask(c, o); break; case P_SKY: sky(c, o); break; case P_LEVEL: level(c, o); break; case P_TORCH: torch(c, o); break; case P_SHARE: share(c, o); break; case P_UPDATE: update(c, o); break;
-    case P_FACE: face_page(c, o); break;
+    case P_FACE: face_page(c, arg, o); break;
     case P_LOW: { char t[24]; int p = (int)lroundf(v.power.pct); snprintf(b, sizeof b, "%d%% left", p); char q[150]; fmt_left(v.power.minutes, t, sizeof t); snprintf(q, sizeof q, "%s%sSaving power dims the screen and checks GPS less often.", t[0] ? t : "", t[0] ? ". " : ""); if (v.s.saver) say(o, IC_POWER, "Battery", SWALLOW, b, "Already saving power. Plug it in when you can.", "OK", A_HOME, 0); else say(o, IC_POWER, "Battery", SWALLOW, b, q, "Save power", A_SAVER, 0, "Carry on", A_HOME); break; }
     case P_DYING: snprintf(b, sizeof b, "%d%% left. Plug in", (int)lroundf(v.power.pct)); say(o, IC_POWER, "Battery", SWALLOW, b, v.have_pos ? "Send your position now if you may need to be found." : "It switches itself off when empty.", v.have_pos ? "Send where I am" : "OK", v.have_pos ? A_SEND_POS : A_HOME, mesh::BROADCAST, v.have_pos ? "OK" : nullptr, A_HOME); o.tone = RED; break;
     case P_OFF: if (v.sos) say(o, IC_POWER, "Turn off", SWALLOW, "Not during SOS", "Stop the SOS first: hold the SOS button for 2 seconds.", "Back", A_BACK, 0); else say(o, IC_POWER, "Turn off", SWALLOW, "Turn off?", "GPS stops and friends cannot reach you. Any button turns it back on.", "Turn off", A_SLEEP, 0, "Stay on"); break;
@@ -399,6 +400,8 @@ bool step_setting(Settings& s, uint8_t id, int d) {
     case S_CHANNEL: s.lora_channel = (uint8_t)((s.lora_channel + (d > 0 ? 1 : lora::N_CHANNELS - 1)) % lora::N_CHANNELS); return true;
     case S_REACH: { static const uint8_t P[] = {14, 20, 22}; int k = s.lora_power >= 22 ? 2 : s.lora_power >= 17 ? 1 : 0; s.lora_power = P[(k + (d > 0 ? 1 : 2)) % 3]; return true; }
     case S_ZONE: { int z = s.tz_min + (d > 0 ? 30 : -30); s.tz_min = (int16_t)(z > 840 ? -720 : z < -720 ? 840 : z); return true; }
+    case S_AUTOFACE: return flip(s.auto_face);
+    case S_WHEN: case S_WHEN + 1: case S_WHEN + 2: case S_WHEN + 3: { uint8_t& f = s.when[id - S_WHEN]; f = (uint8_t)((f + (d > 0 ? 1 : FACE_COUNT - 1)) % FACE_COUNT); return true; }
     default: return false;
   }
 }

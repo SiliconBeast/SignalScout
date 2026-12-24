@@ -108,7 +108,7 @@ static void h_root() {
       any = true; b += "<a href='/f?p=" + esc(q) + "'>" + esc(q.substring(1)) + "</a> <span class=dim>" + String((unsigned)((f.size() + 1023) / 1024)) + " KB</span><br>"; } }
   sd_unlock(); if (!any) b += "<span class=dim>Nothing here, or no card.</span>";
   b += "</div>";
-  char tx[640] = ""; settings_to_text(st, tx, sizeof tx);
+  char tx[800] = ""; settings_to_text(st, tx, sizeof tx);
   b += "<h2>All settings</h2><form class=card method=post action=/settings><textarea name=t rows=12>" + esc(tx) + "</textarea><button>Apply</button></form>";
   b += "<h2>Firmware from a file</h2><form class=card method=post action=/update enctype=multipart/form-data><input type=file name=f accept='.bin' required>"
        "<button>Send and install</button><div class=dim>It goes into the spare slot. Restart from the device.</div></form>";

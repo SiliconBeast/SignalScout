@@ -51,7 +51,7 @@ struct Vm {
   int warmth() const;                                           // -1 colder, 0 same, 1 warmer
   // time
   bool have_time() const { return utc0 != 0; } uint32_t local(uint32_t at_ms) const { return utc0 + at_ms / 1000 + (int32_t)s.tz_min * 60; }
-  int hour() const;
+  int hour() const; bool dark() const;                          // the sun is down where you are; without a place, 20:00 to 07:00
 };
 
 // ---- words

@@ -251,7 +251,7 @@ struct Sys { mock::Rig rig; Bus bus; Services svc{bus, rig.hal};
   int count(const std::vector<Event>& v, EvType t) { int n = 0; for (auto& e : v) n += e.type == t; return n; } };
 
 static void test_svc_settings_text() {
-  Settings s; s.brightness = 35; s.metric = false; s.lora_channel = 5; char buf[640]; settings_to_text(s, buf, sizeof buf);
+  Settings s; s.brightness = 35; s.metric = false; s.lora_channel = 5; char buf[800]; settings_to_text(s, buf, sizeof buf);
   Settings o; settings_from_text(buf, o);
   TEST_ASSERT_EQUAL(35, o.brightness); TEST_ASSERT_FALSE(o.metric); TEST_ASSERT_EQUAL(5, o.lora_channel);
   settings_from_text("brightness=900\nlora_power=99\nbogus=1\n", o); TEST_ASSERT_EQUAL(100, o.brightness); TEST_ASSERT_EQUAL(22, o.lora_power);
@@ -407,6 +407,7 @@ static void test_svc_local_weather_and_tilt() {
 #include "test_v2.h"
 #include "test_gfx.h"
 #include "test_ui.h"
+#include "test_faces.h"
 
 int main(int, char**) {
   UNITY_BEGIN();
@@ -423,6 +424,6 @@ int main(int, char**) {
   RUN_TEST(test_json_find_nested); RUN_TEST(test_weather_open_meteo); RUN_TEST(test_weather_wmo_and_local); RUN_TEST(test_weather_pressure_trend);
   RUN_TEST(test_ota_manifest_and_semver); RUN_TEST(test_clock_roundtrip); RUN_TEST(test_net_saved_networks);
   RUN_TEST(test_svc_net_join_time_weather_ota); RUN_TEST(test_svc_local_weather_and_tilt);
-  run_v2(); run_v2b(); RUN_TEST(test_svc_long_wifi_password_is_kept); run_gfx(); run_ui();
+  run_v2(); run_v2b(); RUN_TEST(test_svc_long_wifi_password_is_kept); run_gfx(); run_ui(); run_faces();
   return UNITY_END();
 }

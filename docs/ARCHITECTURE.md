@@ -7,7 +7,7 @@
 | Core | `firmware/lib/ss_core` | Portable logic: pogo protocol, mesh, correlation, battery, geo, UBX, weather, OTA manifest, JSON, calendar |
 | Services | `firmware/lib/ss_services` | One per subsystem, running on the HAL |
 | Renderer | `firmware/lib/ss_gfx` | Shapes and outline letters, redraws only what changed |
-| Interface | `firmware/lib/ss_os` | SignalOS: model, screens, behaviour, the Hoist face |
+| Interface | `firmware/lib/ss_os` | SignalOS: model, screens, behaviour, the four faces |
 | Mocks | `firmware/lib/ss_mock` | A mock for every HAL interface |
 | Device | `firmware/src/device` | ESP32-S3 drivers and FreeRTOS tasks |
 | Simulator | `firmware/src/sim` | Desktop simulator and screenshot renderer |

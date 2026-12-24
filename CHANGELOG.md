@@ -4,7 +4,8 @@ All notable changes are listed here. Versions follow `SS_FW_VERSION` in `firmwar
 
 ## Unreleased
 
-- SignalOS 2 (firmware 2.0.0): a new interface from scratch in the Hoist face, with its own renderer. LVGL is no longer used.
+- SignalOS 2 (firmware 2.0.0): a new interface from scratch with its own renderer. LVGL is no longer used.
+- Four faces: Hoist, Sentence, Traces and Ember. Pick one at first start or in Setup, or let it switch by itself: most of the day, on known Wi-Fi, out walking, after dark.
 - Mesh: messages are answered, repeated up to three times, and shown as delivered or not. Ask for and send positions. Names for friends. The mesh can be turned off; SOS turns it on.
 - SOS: sends the last known place and its age without GPS, shows who it reached and who is coming, siren can be muted, retries a silent radio.
 - Settings, places, names and networks are kept inside the device instead of on the card.

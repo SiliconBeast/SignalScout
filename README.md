@@ -5,15 +5,19 @@
 
 A pocket RF field instrument: Wi-Fi/Bluetooth diagnostics, broadband RF presence sensing and a GPS + LoRa mesh safety beacon in one handheld. Hardware, enclosure and firmware live in this repository.
 
-It runs **SignalOS 2**, an interface made for this device: what matters hangs as flags on a rope, every action works with buttons and with touch, and SOS works from anywhere. It joins Wi-Fi for time, weather and updates. More: [docs/SIGNALOS.md](docs/SIGNALOS.md).
+It runs **SignalOS 2**, an interface made for this device, in four switchable faces: Hoist (flags on a rope, the default), Sentence (it tells you in words), Traces (live lines) and Ember (red and dim, for after dark). Every action works with buttons and with touch, and SOS works from anywhere. It joins Wi-Fi for time, weather and updates. More: [docs/SIGNALOS.md](docs/SIGNALOS.md).
 
 | Home | Message | On the way | Bluetooth | Sweep | SOS |
 |---|---|---|---|---|---|
 | ![Home](docs/screenshots/010_home_everyday.png) | ![Message](docs/screenshots/023_alert.png) | ![On the way](docs/screenshots/081_go.png) | ![Bluetooth](docs/screenshots/046_bluetooth.png) | ![Sweep](docs/screenshots/064_sweep_unexplained.png) | ![SOS](docs/screenshots/164_sos_reached.png) |
 
+| Sentence | Traces | Ember |
+|---|---|---|
+| ![Sentence](docs/screenshots/sentence/011_home_message.png) | ![Traces](docs/screenshots/traces/011_home_message.png) | ![Ember](docs/screenshots/ember/010_home_everyday.png) |
+
 **Try it in a browser:** `web/` is the real interface compiled to WebAssembly, inside a clickable device. Run `python3 -m http.server -d web 8000` and open http://localhost:8000. Rebuild it with `tools/build_web.sh` (needs `pip install ziglang`).
 
-Every state of the device is in [docs/screenshots](docs/screenshots), rendered from the code that runs on it.
+Every state of the device is in [docs/screenshots](docs/screenshots), with a folder for each other face, rendered from the code that runs on it.
 
 ## Hardware
 
@@ -150,13 +154,13 @@ Hardware additions (magnetometer, SDR, NFC, satellite) would come as sleds. Full
 | `firmware/lib/ss_core` | Portable logic: pogo protocol, mesh, correlation, battery, geo, UBX, weather, OTA manifest, JSON, calendar |
 | `firmware/lib/ss_services` | Services, one per subsystem, running on the HAL |
 | `firmware/lib/ss_gfx` | Renderer: shapes and outline letters, redraws only what changed |
-| `firmware/lib/ss_os` | SignalOS: model, screens, behaviour, the Hoist face |
+| `firmware/lib/ss_os` | SignalOS: model, screens, behaviour, the four faces |
 | `firmware/lib/ss_mock` | Mock for every HAL interface (simulator and tests) |
 | `firmware/src/device` | ESP32-S3 drivers and FreeRTOS tasks |
 | `firmware/src/sim` | Desktop simulator and screenshot renderer |
 | `firmware/src/web`, `web/` | Browser simulator (WebAssembly) in a device frame |
 | `sled/signalscout_sled` | Arduino App Lab app for the UNO Q (sketch + Python) |
-| `assets/` | The Archivo font (OFL) |
+| `assets/` | The fonts: Archivo, Bricolage Grotesque, Martian Mono, Outfit (all OFL) |
 | `docs/` | [SignalOS](docs/SIGNALOS.md), [roadmap](docs/ROADMAP.md), [bring-up checklist](docs/BRINGUP.md), [protocol](docs/PROTOCOL.md), [hardware-verification list](docs/TODO.md), [pin map](docs/PINMAP.md) |
 | `tools/` | Pin-map, outline and test-vector generators, shared-file sync, release manifest |
 
@@ -197,10 +201,9 @@ After a hardware change run `python3 tools/gen_pins.py`. Do not edit `pins.h` by
 
 ## Status and known limitations
 
-The logic, UI and protocol are tested on the host (85 firmware tests, 7 sled tests, 123 rendered states) and the device firmware builds in CI. **Nothing here has run on the real boards yet.** Follow [docs/BRINGUP.md](docs/BRINGUP.md) for first power-on; [docs/TODO.md](docs/TODO.md) lists what needs hardware to confirm.
+The logic, UI and protocol are tested on the host (94 firmware tests, 7 sled tests, 125 states rendered in each of the four faces) and the device firmware builds in CI. **Nothing here has run on the real boards yet.** Follow [docs/BRINGUP.md](docs/BRINGUP.md) for first power-on; [docs/TODO.md](docs/TODO.md) lists what needs hardware to confirm.
 
 - The display driver assumes a CO5300 controller at 368 x 448 with a 16-column offset. The offset is not confirmed yet.
-- Only the Hoist face is built so far.
 - The Sweep detector is broadband and uncalibrated until the constants in the sled sketch are set against a known source.
 - The navigation arrow uses GPS course over ground, so it only settles while moving. There is no magnetometer.
 - Messages are canned quick replies; there is no keyboard.
@@ -214,4 +217,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems as described in
 
 ## License
 
-MIT, Copyright (c) 2026 Suvir Duggal. See [LICENSE](LICENSE). Covers the firmware, tools, PCB and enclosure files, and docs. The bundled Archivo font keeps its own SIL Open Font License (see `assets/fonts/`).
+MIT, Copyright (c) 2026 Suvir Duggal. See [LICENSE](LICENSE). Covers the firmware, tools, PCB and enclosure files, and docs. The bundled fonts keep their own SIL Open Font License (see `assets/fonts/`).

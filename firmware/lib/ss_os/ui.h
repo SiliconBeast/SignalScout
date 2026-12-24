@@ -6,9 +6,8 @@
 namespace ss { namespace os {
 
 struct Hit { gfx::Rect r; int16_t item; };
-enum : int16_t { HIT_BACK = -1, HIT_TOOLS = -2, HIT_QUICK = -3, HIT_BANNER = -4, HIT_LEAVE = -5 };
+enum : int16_t { HIT_BACK = -1, HIT_TOOLS = -2, HIT_QUICK = -3, HIT_BANNER = -4, HIT_LEAVE = -5, HIT_PREV = -6, HIT_NEXT = -7 };
 struct Hits { Hit h[60]; int n = 0; void add(int x, int y, int w, int h_, int item) { if (n < 60) h[n++] = {{(int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h_}, (int16_t)item}; } };
-void draw_hoist(const View& v, gfx::List& l, Hits& hits); // the Hoist face
 
 enum Prio : uint8_t { PR_INFO, PR_UPDATE, PR_SIGNAL, PR_ARRIVAL, PR_MESSAGE, PR_BATTERY };
 
@@ -20,6 +19,7 @@ class Ui {
   void open(uint8_t page, int32_t arg = 0);      // on top of where you are
   uint8_t page() const { return top_ < 0 ? (uint8_t)P_HOME : st_[top_].page; }
   bool asleep() const { return asleep_; } bool banner() const { return ban_.on; } int missed() const { return n_missed_; }
+  uint8_t face() const { return face_; }
   Vm vm; View view; bool still = false;          // still: no movement, for screenshots and tests
   gfx::Screen& screen() { return screen_; } const Hits& hits() const { return hits_; }
   static const uint32_t HOLD_MS = 600, BANNER_MS = 4000, QUIET_MS = 45000;
@@ -43,6 +43,6 @@ class Ui {
   char there_[16] = {0}; float there_m_ = 0; uint32_t there_took_ = 0; int mode_ = -1, bright_ = -2;
   struct { bool set; float v; uint32_t t; } ease_[6] = {}; 
   struct { bool down, moved, eaten; int x0, y0, x, y, yref; uint32_t t; } fin_{};
-  bool idle_dim_ = false;
+  bool idle_dim_ = false; uint8_t face_ = FACE_HOIST; bool face_set_ = false; uint32_t t_stood_ = 0, t_walked_ = 0; uint8_t face_for_now(uint32_t now); View home_view_; // the last one feeds the face preview
 };
 }}

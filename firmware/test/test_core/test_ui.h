@@ -1,12 +1,13 @@
 // SignalOS behaviour: buttons, touch, what may interrupt, sleep, SOS. Runs the real services on simulated parts.
 #include "../../src/sim/sim.h"
+#include "face.h"
 using namespace ss::os;
 static std::unique_ptr<Sim> dev(const char* st = "") { auto s = std::make_unique<Sim>(); s->used(st); s->pressure(); s->ui.still = true; s->step(6000); return s; }
 static const char* lit(Sim& s) { return s.ui.view.it[s.ui.view.sel].big; }
 
 static void test_ui_first_use_sets_flags() {
   auto s = std::make_unique<Sim>(); s->step(2500); TEST_ASSERT_EQUAL(P_USE, s->ui.page()); s->press(KEY_B); s->press(KEY_SIDE); TEST_ASSERT_EQUAL(P_USE, s->ui.page()); // it has to be answered
-  s->press(KEY_DOWN); s->press(KEY_DOWN); s->press(KEY_A); TEST_ASSERT_EQUAL(P_HOME, s->ui.page()); TEST_ASSERT_EQUAL(FL_PLACES, s->svc.shared.settings.flags[0]); TEST_ASSERT_TRUE(s->svc.shared.settings.setup_done);
+  s->press(KEY_DOWN); s->press(KEY_DOWN); s->press(KEY_A); TEST_ASSERT_EQUAL(P_FACE, s->ui.page()); s->press(KEY_B); TEST_ASSERT_EQUAL(P_HOME, s->ui.page()); TEST_ASSERT_EQUAL(FL_PLACES, s->svc.shared.settings.flags[0]); TEST_ASSERT_TRUE(s->svc.shared.settings.setup_done);
   auto t = std::make_unique<Sim>(); t->rig.flash.data = s->rig.flash.data; t->step(2500); TEST_ASSERT_EQUAL(P_HOME, t->ui.page()); // asked once
 }
 static void test_ui_every_button_everywhere() { // from every screen: B goes back, hold B and the side button go Home
@@ -58,7 +59,7 @@ static void test_ui_idle_screens_send_nothing() { auto s = dev(); s->step(3000);
 // Random keys, touches, messages and failures. Must never crash, hang, or lose the SOS button.
 static void test_ui_random_use() {
   int runs = getenv("SS_FUZZ") ? atoi(getenv("SS_FUZZ")) : 6;
-  for (int r = 0; r < runs; r++) { auto s = std::make_unique<Sim>(); if (r % 3) s->used(); mock::Rng g((uint32_t)(r * 7919 + 17)); auto pick = [&](int n) { return (int)(g.next() % (uint32_t)n); };
+  for (int r = 0; r < runs; r++) { auto s = std::make_unique<Sim>(); if (r % 3) s->used(("face=" + std::to_string(r / 2 % 4) + "\nauto_face=" + (r % 5 ? "0" : "1") + "\n").c_str()); mock::Rng g((uint32_t)(r * 7919 + 17)); auto pick = [&](int n) { return (int)(g.next() % (uint32_t)n); };
     for (int i = 0; i < 700; i++) {
       switch (pick(24)) {
         case 0: s->rig.buttons.mask ^= pick(12) ? 0 : KEY_LOCK; break; case 1: s->tap(pick(368), pick(448), 40); break; case 2: s->drag(pick(368), pick(448), pick(368), pick(448), 60); break; case 3: s->hold((uint16_t)(1 << pick(7)), 700, 40); break;

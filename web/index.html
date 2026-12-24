@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>SignalOS simulator</title>
-<meta name="claude:search" content="A working simulator of SignalOS, the interface of the Signal Scout pocket radio device. Press the drawn buttons, touch the screen or use the keyboard; switches beside it make a friend write, ask or need help, take GPS or the card away, or drain the battery. Dark page with a grey handheld device and a flag-style interface in amber, red and blue.">
+<meta name="claude:search" content="A working simulator of SignalOS, the interface of the Signal Scout pocket radio device. Press the drawn buttons, touch the screen or use the keyboard; switches beside it make a friend write, ask or need help, take GPS or the card away, or drain the battery. It has four switchable faces: Hoist, Sentence, Traces and Ember. Dark page with a grey handheld device.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;800&display=swap">
 <style>
@@ -48,13 +48,15 @@ aside{flex:1 1 320px;max-width:470px}
 .g button{min-height:48px;border:0;background:var(--panel);text-align:left;padding:8px 14px;font-weight:600;cursor:pointer;line-height:1.2;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .g button:hover{background:#22252a}.g button.r{background:var(--red)}.g button.r:hover{background:#cc3340}
 .g [aria-pressed]::after{content:"Off";color:#8d9094}.g [aria-pressed=true]::after{content:"On";color:var(--amber)}
-#bat{grid-template-columns:repeat(3,minmax(0,1fr))}#bat [aria-pressed]::after{content:none}#bat [aria-pressed=true]{background:var(--amber);color:#0a0a0b}
+#bat{grid-template-columns:repeat(3,minmax(0,1fr))}#bat [aria-pressed]::after,#face [aria-pressed]::after{content:none}#bat [aria-pressed=true],#face [aria-pressed=true]{background:var(--amber);color:#0a0a0b}
 dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 18px}dt{font-weight:600}dd{margin:0;color:var(--soft)}
 ol{margin:0;padding-left:20px;color:var(--soft)}li{margin-bottom:6px}li b{color:var(--ink);font-weight:600}
 </style>
 <aside>
 <h1>SignalOS simulator</h1>
-<p>The real firmware interface in the Hoist face. Only the parts around it are pretend: radio, GPS, sled and friends.</p>
+<p>The real firmware interface, in all four faces. Only the parts around it are pretend: radio, GPS, sled and friends.</p>
+<h2>Face</h2>
+<div class="g" id="face"><button data-c="0" aria-pressed="true">Hoist</button><button data-c="1" aria-pressed="false">Sentence</button><button data-c="2" aria-pressed="false">Traces</button><button data-c="3" aria-pressed="false">Ember</button></div>
 <h2>Sam, a friend nearby</h2>
 <div class="g"><button data-f="0">Writes to you</button><button data-f="1">Asks where you are</button><button class="r" data-f="2">Needs help</button><button data-f="3">Is OK again</button></div>
 <h2>Around you</h2>
@@ -62,7 +64,7 @@ ol{margin:0;padding-left:20px;color:var(--soft)}li{margin-bottom:6px}li b{color:
 <h2>Battery</h2>
 <div class="g" id="bat"><button data-b="82" aria-pressed="true">82%</button><button data-b="18" aria-pressed="false">18%</button><button data-b="4" aria-pressed="false">4%</button></div>
 <h2>Try these</h2>
-<ol><li><b>Find the truck:</b> open the Truck place in Go, take me there, then turn on Walk.</li><li><b>Hold SOS</b> for 2 seconds. Do it again with GPS off, or with friends out of range.</li><li><b>Reply to Sam,</b> then take friends out of range and reply again.</li><li><b>Turn on New tag</b> with Bluetooth open, then Find it.</li></ol>
+<ol><li><b>Change the face</b> while you are anywhere. The buttons keep doing the same things.</li><li><b>Find the truck:</b> open the Truck place in Go, take me there, then turn on Walk.</li><li><b>Hold SOS</b> for 2 seconds. Do it again with GPS off, or with friends out of range.</li><li><b>Reply to Sam,</b> then take friends out of range and reply again.</li><li><b>Turn on New tag</b> with Bluetooth open, then Find it.</li></ol>
 <h2>Keyboard</h2>
 <dl><dt>Arrows</dt><dd>D-pad</dd><dt>Z, X</dt><dd>A and B. Hold A for shortcuts, hold B for Home</dd><dt>H</dt><dd>Side button: Home, then the Quick panel</dd><dt>S, L</dt><dd>SOS (hold) and the lock switch</dd></dl>
 <h2>Simulator</h2>
@@ -71,7 +73,7 @@ ol{margin:0;padding-left:20px;color:var(--soft)}li{margin-bottom:6px}li b{color:
 <script>
 {
 const W=368,H=448,$=i=>document.getElementById(i),scr=$('scr'),cx=scr.getContext('2d'),dev=$('dev'),fit=$('fit');
-let ex=null,mem=null,keys=0,lock=false,hap=0,ac=null,osc=null,led=-1,sir=-1,bri=-1;
+let ex=null,mem=null,keys=0,lock=false,hap=0,fc=-1,ac=null,osc=null,led=-1,sir=-1,bri=-1;
 function size(){const w=Math.min(document.documentElement.clientWidth-32-24,460),k=Math.min(1,w/462,Math.max(.62,(innerHeight-56)/764));dev.style.transform=`translate(${12*k}px,${10*k}px) scale(${k})`;fit.style.width=464*k+'px';fit.style.height=766*k+'px'}
 addEventListener('resize',size);size();
 const send=()=>ex&&ex.ss_keys(keys|(lock?256:0));
@@ -90,11 +92,13 @@ for(const n of['pointerup','pointercancel'])scr.addEventListener(n,e=>{if(fin&&e
 document.querySelectorAll('[data-f]').forEach(b=>b.addEventListener('click',()=>ex&&ex.ss_friend(+b.dataset.f)));
 document.querySelectorAll('[data-w]').forEach(b=>b.addEventListener('click',()=>{const on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',on);ex&&ex.ss_world(+b.dataset.w,on?1:0)}));
 document.querySelectorAll('[data-b]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('[data-b]').forEach(o=>o.setAttribute('aria-pressed',o===b));ex&&ex.ss_world(5,+b.dataset.b)}));
+document.querySelectorAll('[data-c]').forEach(b=>b.addEventListener('click',()=>ex&&ex.ss_wear(+b.dataset.c)));
 $('snd').addEventListener('click',()=>{const on=$('snd').getAttribute('aria-pressed')!=='true';if(on&&!ac)try{ac=new(window.AudioContext||window.webkitAudioContext)()}catch(_){return}$('snd').setAttribute('aria-pressed',on);sir=-1});
 const loud=()=>ac&&$('snd').getAttribute('aria-pressed')==='true';
 function tick(){if(!loud())return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.frequency.value=170;g.gain.setValueAtTime(.08,t);g.gain.exponentialRampToValueAtTime(.0001,t+.04);o.connect(g).connect(ac.destination);o.start();o.stop(t+.05)}
 function siren(hz){if(!hz||!loud()){if(osc){osc.stop();osc=null}return}if(!osc){osc=ac.createOscillator();const g=ac.createGain();g.gain.value=.04;osc.type='square';osc.connect(g).connect(ac.destination);osc.start()}osc.frequency.value=hz}
 function out(){let v=ex.ss_led();if(v!==led){led=v;const c=`rgb(${Math.min(255,(v>>16&255)*1.5)},${Math.min(255,(v>>8&255)*1.5)},${Math.min(255,(v&255)*1.5)})`;$('led').style.background=v?c:'#0c0d0f';$('led').style.boxShadow=v?`0 0 10px 2px ${c}`:'none'}
+ v=ex.ss_face();if(v!==fc){fc=v;document.querySelectorAll('[data-c]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.c===v))}
  v=ex.ss_siren();if(v!==sir){sir=v;siren(v)}
  v=ex.ss_haptic_count();if(v!==hap){hap=v;dev.classList.remove('buzz');void dev.offsetWidth;dev.classList.add('buzz');tick()}
  v=ex.ss_brightness();if(v!==bri){bri=v;scr.style.filter=v?`brightness(${(.5+.5*v/100).toFixed(2)})`:'brightness(0)'}}
