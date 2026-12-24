@@ -17,7 +17,7 @@ What Signal Scout can become with software updates alone, and what would need ne
 | | Find my unit | Ping another unit over the mesh; it beeps and buzzes. |
 | | Storm alarm | Rapid pressure drop triggers a notification (builds on the barometer forecast). |
 
-### RF and network tools (Hackerspace)
+### RF and network tools
 | | Feature | How |
 |---|---|---|
 | ★ | **Wi-Fi site survey heat map** | Walk the site; RSSI per AP tagged with GPS (or steps indoors); export CSV/KML from the web console. |
@@ -27,7 +27,7 @@ What Signal Scout can become with software updates alone, and what would need ne
 | | Learned RF baseline on the sled | The QRB2210 learns a room's normal and flags deviations: on-device ML that serves the instrument rather than a chatbot. |
 | | Crowd density | Counts of anonymous probe requests only; nothing stored per device. |
 
-### Outdoor and navigation (Adventure)
+### Outdoor and navigation
 | | Feature | How |
 |---|---|---|
 | ★ | **Breadcrumb track-back** | Record the route and follow it back, not just a straight line to a waypoint. |

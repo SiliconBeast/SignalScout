@@ -1,5 +1,8 @@
 #include "hal_device.h"
 #include <Arduino.h>
+#include <Preferences.h>
+#include <esp_ota_ops.h>
+#include <esp_random.h>
 #include <SPI.h>
 #include <SD.h>
 #include <WiFi.h>
@@ -71,7 +74,7 @@ struct EnvDev : IEnv { bool read(float& t, float& h, float& p) override { return
 
 // ---- Wi-Fi / BLE: passive receive only --------------------------------------------
 struct Wifi : IWifiScanner {
-  void start() override { WiFi.scanNetworks(true /*async*/, true /*hidden*/, true /*passive*/, 110 /*ms per channel*/); }
+  void start(uint8_t ch) override { WiFi.scanNetworks(true /*async*/, true /*hidden*/, true /*passive*/, 110 /*ms per channel*/, ch /*0 = all*/); }
   int poll(WifiAp* out, int max) override {
     int16_t n = WiFi.scanComplete();
     if (n == WIFI_SCAN_RUNNING) return -1;
@@ -111,6 +114,7 @@ struct Ble : IBleScanner {
       strlcpy(o.name, d.getName().c_str(), sizeof o.name);
       const uint8_t* a = d.getAddress().getNative(); for (int j = 0; j < 6; j++) o.addr[j] = a[5 - j];
       o.rssi = (int8_t)d.getRSSI();
+      o.stable = d.getAddress().getType() == BLE_ADDR_PUBLIC || (o.addr[0] >> 6) == 3; // public or static random; the others change every few minutes
     }
     scan->clearResults();
     return k;
@@ -144,6 +148,7 @@ struct LoRa : ILoRa {
     ok_ = radio.startReceive() == RADIOLIB_ERR_NONE;
     return ok_;
   }
+  void sleep() override { ok_ = false; radio.sleep(); }
   bool send(const uint8_t* buf, size_t n) override {
     if (!ok_) return false;
     int st = radio.transmit(const_cast<uint8_t*>(buf), n);
@@ -190,7 +195,31 @@ struct Storage : IStorage {
   }
 };
 
+// ---- small texts in the NVS partition --------------------------------------------------
+struct Flash : IFlash {
+  Preferences p_; bool open_ = false; SemaphoreHandle_t m_ = nullptr;
+  bool ready() { if (!m_) m_ = xSemaphoreCreateMutex(); if (!open_) open_ = p_.begin("signalscout", false); return open_; }
+  int read(const char* key, char* buf, int max) override {
+    if (!ready()) return -1;
+    xSemaphoreTake(m_, portMAX_DELAY); int n = -1;
+    if (p_.isKey(key)) { String s = p_.getString(key); n = (int)s.length() < max ? (int)s.length() : max; memcpy(buf, s.c_str(), (size_t)n); }
+    xSemaphoreGive(m_); return n;
+  }
+  bool write(const char* key, const char* data) override {
+    if (!ready()) return false;
+    xSemaphoreTake(m_, portMAX_DELAY); bool ok = p_.putString(key, data) == strlen(data); xSemaphoreGive(m_); return ok;
+  }
+};
+static Flash flash;
+
 struct System : ISystem {
+  uint32_t random() override { return esp_random(); }
+  bool went_back() override { // the bootloader gave up on an update: say so once per failed version
+    const esp_partition_t* bad = esp_ota_get_last_invalid_partition(); esp_app_desc_t d; if (!bad || esp_ota_get_partition_description(bad, &d) != ESP_OK) return false;
+    char now[17], was[17] = {0}; for (int i = 0; i < 8; i++) sprintf(now + 2 * i, "%02x", d.app_elf_sha256[i]);
+    int n = flash.read("bad_fw", was, 16); if (n == 16 && !strcmp(now, was)) return false;
+    flash.write("bad_fw", now); return true;
+  }
   uint16_t node_id() override { // low 16 bits of the factory MAC (bytes 4 and 5)
     uint64_t mac = ESP.getEfuseMac(); uint16_t id = (uint16_t)((((mac >> 32) & 0xFF) << 8) | ((mac >> 40) & 0xFF));
     return (id == 0 || id == 0xFFFF) ? 0x5353 : id;
@@ -248,7 +277,7 @@ uint32_t hal_begin(Hal& hal) {
 
   hal.buttons = &buttons; hal.led = &led; hal.backlight = &backlight; hal.gauge = &gauge; hal.charger = &charger; hal.haptics = &haptics;
   hal.siren = &siren; hal.imu = &imu; hal.env = &env; hal.wifi = &wifi; hal.ble = &ble; hal.gnss = &gnss; hal.lora = &lora;
-  hal.sled = &sled; hal.storage = &storage; hal.sys = &sys; hal.net = net_device();
+  hal.sled = &sled; hal.storage = &storage; hal.sys = &sys; hal.net = net_device(); hal.flash = &flash; hal.faults = faults;
   return faults;
 }
 }

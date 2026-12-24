@@ -1,6 +1,6 @@
 # Screenshots
 
-Rendered by the desktop simulator from the same UI code that runs on the device:
+Every state the device can be in, rendered by the simulator from the code that runs on the device:
 
 ```sh
 cd firmware

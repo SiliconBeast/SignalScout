@@ -20,8 +20,9 @@ enum EvType : uint8_t {
   EV_WIFI_BEGIN, EV_WIFI_AP, EV_WIFI_END, EV_BLE_BEGIN, EV_BLE_DEV, EV_BLE_END,
   EV_WP_BEGIN, EV_WP_ITEM, EV_WP_END, EV_TOAST,
   EV_NET, EV_TIME, EV_WEATHER, EV_OTA, EV_TILT,
+  EV_SENT, EV_NAME, EV_SAVED, EV_FIND, EV_LOG, EV_FAULTS, EV_LAST,
 };
-struct LoraStatus { bool ok; uint8_t channel; uint16_t node_id; uint16_t tx_count, rx_count; uint8_t budget_pct; };
+struct LoraStatus { bool ok; uint8_t channel; uint16_t node_id; uint16_t tx_count, rx_count; uint8_t budget_pct; bool asleep; };
 struct Event {
   EvType type; uint32_t t_ms;
   union U {
@@ -36,6 +37,13 @@ struct Event {
     NetStatus net; Weather wx; OtaStatus ota;
     struct { uint32_t utc; int16_t tz_min; uint8_t source; } time; // source: 1 GNSS, 2 network
     struct { float pitch, roll; } tilt;
+    struct { uint16_t id, by; uint8_t kind, state, tries; bool person; } sent;  // by: who answered; person: they pressed something
+    struct { uint16_t id; char name[16]; } name;
+    struct { uint8_t result; int8_t index; } saved;                             // Saved: 0 ok, 1 no GPS, 2 list is full
+    struct { int8_t rssi; bool seen; } find;
+    struct { uint16_t sweep, route, msgs; } log;                                // lines written since switched on
+    uint32_t faults;
+    struct { int32_t lat_e7, lon_e7; } last;                                    // where we were before switching off
   } u;
   Event() { memset((void*)this, 0, sizeof *this); }
   explicit Event(EvType t, uint32_t now = 0) { memset((void*)this, 0, sizeof *this); type = t; t_ms = now; }
@@ -43,7 +51,7 @@ struct Event {
 
 enum CmdType : uint8_t {
   CMD_SET_MODE,      // a = Mode
-  CMD_SEND_TEXT,     // text
+  CMD_SEND_TEXT,     // text, a = friend (0 or 0xFFFF = everyone)
   CMD_SOS,           // a = 1 on, 0 off, 2 toggle
   CMD_WP_SAVE,       // text = name ("" = auto)
   CMD_WP_DELETE,     // a = index
@@ -56,10 +64,18 @@ enum CmdType : uint8_t {
   CMD_WX_REFRESH,
   CMD_BRIGHTNESS,    // a = override % (torch, AOD); -1 = back to the setting
   CMD_WIFI_ADD,      // text = "ssid\tpassword"
+  CMD_SEND_POS,      // a = friend, 0xFFFF = everyone
+  CMD_ASK_POS,       // a = friend, 0xFFFF = everyone
+  CMD_COMING,        // a = friend who sent the SOS
+  CMD_SIREN_MUTE,    // a = 1 quiet for this SOS, 0 loud again
+  CMD_WP_RENAME,     // a = index, text = name
+  CMD_NAME,          // a = friend, text = name; bit 16 set = chosen on this device, wins over theirs
+  CMD_FIND,          // a = 0 stop, 1 Wi-Fi (text = 6 address bytes + channel), 2 Bluetooth (6 address bytes)
+  CMD_LEVEL_ZERO,
 };
 enum Haptic : uint8_t { HAP_CLICK = 1, HAP_DOUBLE = 10, HAP_BUZZ = 14, HAP_ALERT = 16 }; // DRV2605 ROM effects
 struct Cmd {
-  CmdType type; int32_t a; char text[64]; Settings settings;
+  CmdType type; int32_t a; char text[100]; Settings settings;
   Cmd() { memset((void*)this, 0, sizeof *this); }
   explicit Cmd(CmdType t, int32_t a_ = 0) { memset((void*)this, 0, sizeof *this); type = t; a = a_; }
 };
@@ -93,7 +109,7 @@ template <class T> class SsQueue {
 #endif
 
 struct Bus {
-  SsQueue<Event> events{64}; // services -> UI
+  SsQueue<Event> events{128}; // services -> UI
   SsQueue<Cmd> cmds{16};     // UI -> services
 };
 }
